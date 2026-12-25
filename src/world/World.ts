@@ -1,0 +1,164 @@
+import {
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, type Material, Mesh, MeshStandardMaterial, type Texture, type Vector3,
+} from 'three';
+import { Batcher, type BoxCollider, type CylCollider } from '../core/geo';
+import { buildBuildings } from './buildings';
+import { makeFields } from './fields';
+import { ROAD_SPECS, type RoadKind, WORLD_HALF } from './layout';
+import { RoadNetwork } from './network';
+import { buildProps, type ParkedSpot, type Prop, type PropsOut } from './props';
+import { buildRoadMeshes, type RoadColliders } from './roadMesh';
+import { CELL, GRID, Terrain } from './terrain';
+import {
+  asphaltTexture, billboardTexture, concreteTexture, detailTexture, dirtTexture, type FacadeMaps, facadeTexture, groundTexture, roadSignTexture, roadTexture,
+  shopTexture, sidewalkTexture, tileTexture,
+} from './textures';
+
+export interface WorldColliders { roads: RoadColliders; boxes: BoxCollider[]; cyls: CylCollider[] }
+const pause = () => new Promise<void>((r) => setTimeout(r, 0));
+
+export class World {
+  readonly group = new Group();
+  net!: RoadNetwork;
+  terrain!: Terrain;
+  colliders!: WorldColliders;
+  props: Prop[] = [];
+  parked: ParkedSpot[] = [];
+  /** 地表总图，小地图直接复用 */
+  groundCanvas!: HTMLCanvasElement;
+  feet!: ReturnType<typeof buildBuildings>['feet'];
+  private propsOut!: PropsOut;
+  private readonly textures: Texture[] = [];
+
+  async build(progress: (p: number, label: string) => void) {
+    progress(0.04, '规划路网');
+    await pause();
+    this.net = new RoadNetwork();
+    progress(0.1, '平整地形');
+    await pause();
+    this.terrain = new Terrain(this.net);
+    const fields = makeFields(this.net, this.terrain);
+    progress(0.24, '绘制地表');
+    await pause();
+    const ground = groundTexture(this.net, this.terrain, fields);
+    this.groundCanvas = ground.canvas;
+    progress(0.42, '铺设路面');
+    await pause();
+    const mats = this.materials(ground.texture);
+    const batch = new Batcher();
+    const roads = buildRoadMeshes(this.net, this.terrain, batch);
+    progress(0.54, '建造城区');
+    await pause();
+    const b = buildBuildings(this.net, this.terrain, batch);
+    this.feet = b.feet;
+    progress(0.64, '种下树木');
+    await pause();
+    const p = buildProps(this.net, this.terrain, b.feet, fields, batch, mats);
+    this.propsOut = p;
+    this.props = p.props;
+    this.parked = p.parked;
+    progress(0.76, '整理场景');
+    await pause();
+    this.group.add(this.terrainMesh(mats.ground));
+    this.group.add(batch.build(mats, new Set(['ground', 'asphalt', 'marking', 'sidewalk', 'dirtPlain', ...Object.keys(ROAD_SPECS).map((k) => `road_${k}`)])));
+    this.group.add(p.group);
+    this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes], cyls: [...b.cyls, ...p.trees] };
+  }
+
+  update(camera: Vector3, time: number, dt: number) { this.propsOut.update(camera, time, dt); }
+
+  setAnisotropy(n: number) { for (const t of this.textures) { t.anisotropy = n; t.needsUpdate = true; } }
+
+  private materials(ground: Texture): Record<string, Material> {
+    const std = (map: Texture | null, rough: number, extra: Partial<MeshStandardMaterial> = {}) => {
+      if (map) this.textures.push(map);
+      const m = new MeshStandardMaterial({ map, roughness: rough, vertexColors: true });
+      Object.assign(m, extra);
+      return m;
+    };
+    const detail = detailTexture();
+    // 远处看总图，近处叠加草地 / 砂砾细节
+    const groundMat = std(ground, 0.97);
+    groundMat.onBeforeCompile = (s) => {
+      s.uniforms.uDetail = { value: detail };
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          vec2 wuv = vMapUv * ${(WORLD_HALF * 2).toFixed(1)};
+          float d1 = texture2D(uDetail, wuv / 3.7).r;
+          float d2 = texture2D(uDetail, wuv / 23.0).r;
+          diffuseColor.rgb *= (0.55 + 0.9 * d1) * (0.72 + 0.56 * d2);`);
+    };
+    const facade = (f: FacadeMaps, glow = 1.1) => {
+      const m = std(f.map, 1, { metalness: 1, roughnessMap: f.rough, metalnessMap: f.rough, emissiveMap: f.glow, envMapIntensity: 1.3 });
+      m.emissive = new Color(0xffffff);
+      m.emissiveIntensity = glow;
+      return m;
+    };
+    const mats: Record<string, Material> = {
+      ground: groundMat,
+      asphalt: std(asphaltTexture(), 0.92),
+      dirtPlain: std(dirtTexture(), 1),
+      sidewalk: std(sidewalkTexture(), 0.94),
+      concrete: std(concreteTexture(), 0.93),
+      marking: std(null, 0.8, { color: new Color(0xe9e6da), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      metal: std(null, 0.48, { metalness: 0.45 }),
+      painted: std(null, 0.62),
+      lantern: std(null, 0.6, { color: new Color(0xd03a22), emissive: new Color(0xff3a14), emissiveIntensity: 0.9 }),
+      tile: std(tileTexture(), 0.86),
+      billboard: std(billboardTexture(), 0.55, { emissive: new Color(0xffffff), emissiveIntensity: 0.12 }),
+      roadsign: std(roadSignTexture(), 0.5),
+      foliage: std(null, 0.95, { side: DoubleSide }),
+      prop: std(null, 0.62),
+      shop: facade(shopTexture(), 0.85),
+    };
+    (mats.billboard as MeshStandardMaterial).emissiveMap = (mats.billboard as MeshStandardMaterial).map;
+    for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9);
+    for (const s of ['glass', 'office', 'resid', 'brick', 'plaster', 'metal'] as const) mats[`facade_${s}`] = facade(facadeTexture(s));
+    return mats;
+  }
+
+  private terrainMesh(mat: Material) {
+    const group = new Group();
+    const t = this.terrain;
+    const N = 40;
+    const world = (i: number) => -WORLD_HALF + i * CELL;
+    for (let cj = 0; cj < GRID; cj += N) for (let ci = 0; ci < GRID; ci += N) {
+      let lo = Infinity; let hi = -Infinity;
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const h = t.at(ci + i, cj + j); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+      const step = hi - lo < 0.01 ? N : 1;
+      const m = N / step + 1;
+      const pos = new Float32Array(m * m * 3);
+      const nor = new Float32Array(m * m * 3);
+      const uv = new Float32Array(m * m * 2);
+      const col = new Float32Array(m * m * 3).fill(1);
+      const idx: number[] = [];
+      let k = 0;
+      for (let j = 0; j < m; j++) for (let i = 0; i < m; i++, k++) {
+        const gi = ci + i * step;
+        const gj = cj + j * step;
+        pos[k * 3] = world(gi); pos[k * 3 + 1] = t.at(gi, gj); pos[k * 3 + 2] = world(gj);
+        const nx = (t.at(gi - 1, gj) - t.at(gi + 1, gj)) / (2 * CELL);
+        const nz = (t.at(gi, gj - 1) - t.at(gi, gj + 1)) / (2 * CELL);
+        const l = Math.hypot(nx, 1, nz);
+        nor[k * 3] = nx / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = nz / l;
+        uv[k * 2] = gi / GRID; uv[k * 2 + 1] = 1 - gj / GRID;
+        if (i < m - 1 && j < m - 1) idx.push(k, k + m, k + 1, k + 1, k + m, k + m + 1);
+      }
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(pos, 3));
+      g.setAttribute('normal', new BufferAttribute(nor, 3));
+      g.setAttribute('uv', new BufferAttribute(uv, 2));
+      g.setAttribute('color', new BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeBoundingSphere();
+      const mesh = new Mesh(g, mat);
+      mesh.receiveShadow = true;
+      // 只有起伏明显的区块需要投影
+      mesh.castShadow = hi - lo > 14;
+      mesh.matrixAutoUpdate = false;
+      group.add(mesh);
+    }
+    return group;
+  }
+}

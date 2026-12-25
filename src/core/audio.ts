@@ -1,0 +1,190 @@
+import { clamp, clamp01, lerp } from './math';
+import { settings } from './settings';
+import type { VehicleSpec } from '../vehicle/specs';
+
+/** 全部声音实时合成，不需要音频文件 */
+export class GameAudio {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private noise!: AudioBuffer;
+  private engine: { osc: OscillatorNode[]; mix: GainNode[]; filter: BiquadFilterNode; gain: GainNode; hiss: GainNode; hissF: BiquadFilterNode } | null = null;
+  private skid!: GainNode; private skidF!: BiquadFilterNode;
+  private wind!: GainNode; private windF!: BiquadFilterNode;
+  private rumble!: GainNode;
+  private horn!: GainNode;
+  private lastCrash = 0;
+  private spec: VehicleSpec | null = null;
+
+  /** 必须在用户操作后调用 */
+  start() {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    try { this.ctx = new AudioContext(); } catch { return; }
+    const c = this.ctx;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 5;
+    this.master = c.createGain();
+    this.master.gain.value = 0;
+    this.master.connect(comp).connect(c.destination);
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    const loop = (type: BiquadFilterType, freq: number, q: number) => {
+      const src = c.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const f = c.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      const g = c.createGain();
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.master);
+      src.start(0, Math.random() * 1.5);
+      return { f, g };
+    };
+    ({ f: this.skidF, g: this.skid } = loop('bandpass', 1050, 5));
+    ({ f: this.windF, g: this.wind } = loop('lowpass', 400, 0.4));
+    ({ g: this.rumble } = loop('lowpass', 110, 0.8));
+    this.horn = c.createGain();
+    this.horn.gain.value = 0;
+    const hf = c.createBiquadFilter();
+    hf.type = 'lowpass';
+    hf.frequency.value = 1900;
+    this.horn.connect(hf).connect(this.master);
+    for (const f of [415, 523]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(this.horn); o.start(); }
+    if (this.spec) this.setVehicle(this.spec);
+  }
+
+  setVehicle(spec: VehicleSpec) {
+    this.spec = spec;
+    const c = this.ctx;
+    if (!c) return;
+    if (this.engine) { for (const o of this.engine.osc) o.stop(); this.engine.gain.disconnect(); }
+    const filter = c.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 1.1;
+    const shape = c.createWaveShaper();
+    const n = 512;
+    const k = 1 + spec.sound.growl * 5;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; curve[i] = Math.tanh(x * k) / Math.tanh(k); }
+    shape.curve = curve;
+    const gain = c.createGain();
+    gain.gain.value = 0;
+    const osc: OscillatorNode[] = [];
+    const mix: GainNode[] = [];
+    // 点火基频、半阶、倍频，加一点失谐
+    for (const [type, amp, detune] of [['sawtooth', 0.5, 0], ['square', 0.3, 7], ['sawtooth', 0.34, -9], ['triangle', 0.5, 0]] as const) {
+      const o = c.createOscillator();
+      o.type = type;
+      o.detune.value = detune;
+      const g = c.createGain();
+      g.gain.value = amp;
+      o.connect(g).connect(shape);
+      o.start();
+      osc.push(o);
+      mix.push(g);
+    }
+    shape.connect(filter).connect(gain).connect(this.master);
+    const src = c.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const hissF = c.createBiquadFilter();
+    hissF.type = 'bandpass';
+    hissF.Q.value = 0.9;
+    const hiss = c.createGain();
+    hiss.gain.value = 0;
+    src.connect(hissF).connect(hiss).connect(gain);
+    src.start();
+    this.engine = { osc, mix, filter, gain, hiss, hissF };
+  }
+
+  update(s: { rpm: number; throttle: number; speed: number; slip: number; offroad: number; inside: boolean; horn: boolean; active: boolean }) {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    const set = (p: AudioParam, v: number, tc = 0.03) => p.setTargetAtTime(v, t, tc);
+    set(this.master.gain, s.active ? settings.volume * 0.85 : 0, 0.08);
+    const e = this.engine;
+    if (e && this.spec) {
+      const q = this.spec.sound;
+      const f = q.base * (1 + s.rpm * 4.6);
+      const mul = [1, 0.5, 2, 0.25];
+      e.osc.forEach((o, i) => set(o.frequency, f * mul[i], 0.02));
+      set(e.filter.frequency, lerp(260, 900, s.rpm) + s.throttle * lerp(900, 4200, s.rpm) * lerp(0.5, 1.1, q.bright) * (s.inside ? 0.45 : 1), 0.04);
+      set(e.gain.gain, (0.1 + 0.1 * s.rpm + 0.15 * s.throttle) * (s.inside ? 0.8 : 1), 0.05);
+      set(e.hissF.frequency, 500 + 2600 * s.rpm);
+      set(e.hiss.gain, 0.12 * s.throttle * s.rpm);
+    }
+    const v = clamp01(s.speed / 75);
+    set(this.skid.gain, clamp01((s.slip - 0.2) * 1.5) * 0.24 * (1 - s.offroad) * clamp01(s.speed / 5));
+    set(this.skidF.frequency, 850 + s.slip * 420 + s.speed * 6);
+    set(this.wind.gain, v * v * 0.55 * (s.inside ? 0.5 : 1));
+    set(this.windF.frequency, 300 + v * 1500);
+    set(this.rumble.gain, (s.offroad * clamp01(s.speed / 20) * 1.1 + v * 0.16) * 0.9);
+    set(this.horn.gain, s.horn ? 0.09 : 0, 0.012);
+  }
+
+  private burst(freq: number, q: number, gain: number, decay: number, type: BiquadFilterType = 'bandpass') {
+    const c = this.ctx!;
+    const s = c.createBufferSource();
+    s.buffer = this.noise;
+    const f = c.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = c.createGain();
+    g.gain.setValueAtTime(gain, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0008, c.currentTime + decay);
+    s.connect(f).connect(g).connect(this.master);
+    s.start(0, Math.random());
+    s.stop(c.currentTime + decay);
+  }
+  private thump(f0: number, f1: number, gain: number, decay: number) {
+    const c = this.ctx!;
+    const o = c.createOscillator();
+    o.frequency.setValueAtTime(f0, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(f1, c.currentTime + decay);
+    const g = c.createGain();
+    g.gain.setValueAtTime(gain, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0008, c.currentTime + decay);
+    o.connect(g).connect(this.master);
+    o.start();
+    o.stop(c.currentTime + decay);
+  }
+  crash(strength: number) {
+    if (!this.ctx || this.ctx.currentTime - this.lastCrash < 0.09) return;
+    this.lastCrash = this.ctx.currentTime;
+    const k = clamp(strength / 14, 0.08, 1);
+    this.thump(130, 38, 0.8 * k, 0.28);
+    this.burst(900 + Math.random() * 500, 0.7, 0.7 * k, 0.16 + 0.35 * k);
+    if (k > 0.35) this.burst(4200, 0.8, 0.35 * k, 0.6, 'highpass');
+  }
+  clank(strength: number) {
+    if (!this.ctx) return;
+    const k = clamp(strength, 0.1, 1);
+    this.burst(1700 + Math.random() * 900, 6, 0.6 * k, 0.16);
+    this.thump(220, 80, 0.3 * k, 0.12);
+  }
+  splash() {
+    if (!this.ctx) return;
+    this.burst(700, 0.4, 0.9, 1.1, 'lowpass');
+    this.burst(2600, 0.5, 0.4, 0.7);
+  }
+  /** 界面按键音 */
+  tick(high = false) {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    const o = c.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = high ? 880 : 520;
+    const g = c.createGain();
+    g.gain.setValueAtTime(settings.volume * 0.1, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0005, c.currentTime + 0.09);
+    o.connect(g).connect(c.destination);
+    o.start();
+    o.stop(c.currentTime + 0.1);
+  }
+}

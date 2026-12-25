@@ -1,0 +1,202 @@
+import { BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, Quaternion, Vector3 } from 'three';
+
+const _c = new Color();
+const cache = new Map<number, [number, number, number]>();
+/** 十六进制颜色 → 线性空间 rgb */
+export function rgb(hex: number): [number, number, number] {
+  let v = cache.get(hex);
+  if (!v) {
+    _c.setHex(hex);
+    cache.set(hex, (v = [_c.r, _c.g, _c.b]));
+  }
+  return v;
+}
+export type RGB = readonly [number, number, number];
+const WHITE: RGB = [1, 1, 1];
+type V3 = readonly [number, number, number];
+
+/** 可增量写入的三角网格 */
+export class Geo {
+  pos: number[] = [];
+  nor: number[] = [];
+  uv: number[] = [];
+  col: number[] = [];
+  idx: number[] = [];
+  get count() { return this.pos.length / 3; }
+
+  v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, v = 0, c: RGB = WHITE) {
+    this.pos.push(x, y, z);
+    this.nor.push(nx, ny, nz);
+    this.uv.push(u, v);
+    this.col.push(c[0], c[1], c[2]);
+    return this.pos.length / 3 - 1;
+  }
+  tri(a: number, b: number, c: number) { this.idx.push(a, b, c); }
+
+  /** 四点按逆时针给出（从正面看），法线自动计算 */
+  quad(a: V3, b: V3, c: V3, d: V3, uv: readonly number[] = [0, 0, 1, 0, 1, 1, 0, 1], col: RGB = WHITE, col2: RGB = col) {
+    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+    const vx = d[0] - a[0]; const vy = d[1] - a[1]; const vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const i = this.v(a[0], a[1], a[2], nx, ny, nz, uv[0], uv[1], col);
+    this.v(b[0], b[1], b[2], nx, ny, nz, uv[2], uv[3], col);
+    this.v(c[0], c[1], c[2], nx, ny, nz, uv[4], uv[5], col2);
+    this.v(d[0], d[1], d[2], nx, ny, nz, uv[6], uv[7], col2);
+    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+
+  /** 绕 y 轴转 yaw 的长方体，(x,y,z) 为底面中心 */
+  box(x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0, col: RGB = WHITE, opts: { bottom?: boolean; top?: boolean; uvScale?: number; dark?: number } = {}) {
+    const c = Math.cos(yaw); const s = Math.sin(yaw);
+    const p = (lx: number, ly: number, lz: number): V3 => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c];
+    const a = w / 2; const b = d / 2;
+    const k = opts.uvScale ?? 0;
+    const uv = (uu: number, vv: number) => (k ? [0, 0, uu * k, 0, uu * k, vv * k, 0, vv * k] : undefined);
+    const base: RGB = opts.dark ? [col[0] * opts.dark, col[1] * opts.dark, col[2] * opts.dark] : col;
+    this.quad(p(-a, 0, b), p(a, 0, b), p(a, h, b), p(-a, h, b), uv(w, h), base, col);
+    this.quad(p(a, 0, -b), p(-a, 0, -b), p(-a, h, -b), p(a, h, -b), uv(w, h), base, col);
+    this.quad(p(a, 0, b), p(a, 0, -b), p(a, h, -b), p(a, h, b), uv(d, h), base, col);
+    this.quad(p(-a, 0, -b), p(-a, 0, b), p(-a, h, b), p(-a, h, -b), uv(d, h), base, col);
+    if (opts.top !== false) this.quad(p(-a, h, b), p(a, h, b), p(a, h, -b), p(-a, h, -b), uv(w, d), col);
+    if (opts.bottom) this.quad(p(-a, 0, -b), p(a, 0, -b), p(a, 0, b), p(-a, 0, b), uv(w, d), base);
+  }
+
+  /** 两点之间的方杆，用于拉索、桁架、栏杆 */
+  beam(a: V3, b: V3, w: number, h: number, col: RGB = WHITE) {
+    const dir = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const len = dir.length();
+    if (len < 1e-4) return;
+    dir.divideScalar(len);
+    const side = new Vector3(dir.z, 0, -dir.x);
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    side.normalize().multiplyScalar(w / 2);
+    const up = new Vector3().crossVectors(dir, side).normalize().multiplyScalar(h / 2);
+    const q = (o: V3, sx: number, su: number): V3 => [o[0] + side.x * sx + up.x * su, o[1] + side.y * sx + up.y * su, o[2] + side.z * sx + up.z * su];
+    this.quad(q(a, 1, -1), q(a, 1, 1), q(b, 1, 1), q(b, 1, -1), undefined, col);
+    this.quad(q(a, -1, 1), q(a, -1, -1), q(b, -1, -1), q(b, -1, 1), undefined, col);
+    this.quad(q(a, 1, 1), q(a, -1, 1), q(b, -1, 1), q(b, 1, 1), undefined, col);
+    this.quad(q(a, -1, -1), q(a, 1, -1), q(b, 1, -1), q(b, -1, -1), undefined, col);
+  }
+
+  /** 竖直圆柱 / 圆台 */
+  cyl(x: number, y: number, z: number, r0: number, r1: number, h: number, seg = 8, col: RGB = WHITE, cap = true) {
+    const base = this.count;
+    const ny = (r0 - r1) / h;
+    const l = Math.hypot(1, ny);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const c = Math.cos(a); const s = Math.sin(a);
+      this.v(x + c * r0, y, z + s * r0, c / l, ny / l, s / l, i / seg, 0, col);
+      this.v(x + c * r1, y + h, z + s * r1, c / l, ny / l, s / l, i / seg, 1, col);
+    }
+    for (let i = 0; i < seg; i++) {
+      const a = base + i * 2;
+      this.idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+    if (cap && r1 > 0.01) {
+      const c0 = this.v(x, y + h, z, 0, 1, 0, 0.5, 0.5, col);
+      for (let i = 0; i <= seg; i++) {
+        const a = (i / seg) * Math.PI * 2;
+        this.v(x + Math.cos(a) * r1, y + h, z + Math.sin(a) * r1, 0, 1, 0, 0, 0, col);
+      }
+      for (let i = 0; i < seg; i++) this.idx.push(c0, c0 + i + 2, c0 + i + 1);
+    }
+  }
+
+  add(g: BufferGeometry, col?: RGB) {
+    const base = this.count;
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const t = g.getAttribute('uv');
+    const c = g.getAttribute('color');
+    for (let i = 0; i < p.count; i++) {
+      this.v(p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i), t ? t.getX(i) : 0, t ? t.getY(i) : 0,
+        col ?? (c ? [c.getX(i), c.getY(i), c.getZ(i)] : WHITE));
+    }
+    if (g.index) for (let i = 0; i < g.index.count; i++) this.idx.push(base + g.index.getX(i));
+    else for (let i = 0; i < p.count; i++) this.idx.push(base + i);
+    return this;
+  }
+
+  geometry() {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    g.setIndex(this.count > 65535 ? new BufferAttribute(new Uint32Array(this.idx), 1) : new BufferAttribute(new Uint16Array(this.idx), 1));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** 按“材质 + 区块”归并静态几何，减少绘制次数，同时保留视锥剔除 */
+export class Batcher {
+  private map = new Map<string, Geo>();
+  constructor(private readonly chunk = 280) {}
+
+  get(material: string, x: number, z: number): Geo {
+    const k = `${material}|${Math.floor(x / this.chunk)}|${Math.floor(z / this.chunk)}`;
+    let g = this.map.get(k);
+    if (!g) this.map.set(k, (g = new Geo()));
+    return g;
+  }
+  build(materials: Record<string, Material>, noCast: ReadonlySet<string>) {
+    const group = new Group();
+    for (const [k, geo] of this.map) {
+      if (!geo.idx.length) continue;
+      const name = k.split('|')[0];
+      const mat = materials[name];
+      if (!mat) throw new Error(`缺少材质 ${name}`);
+      const mesh = new Mesh(geo.geometry(), mat);
+      mesh.name = k;
+      mesh.castShadow = !noCast.has(name);
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      group.add(mesh);
+    }
+    this.map.clear();
+    return group;
+  }
+}
+
+/** 静态碰撞体，由物理层统一创建 */
+export interface BoxCollider {
+  x: number; y: number; z: number;
+  hx: number; hy: number; hz: number;
+  q: { x: number; y: number; z: number; w: number };
+  kind: 'rail' | 'building' | 'prop';
+}
+export interface CylCollider { x: number; y: number; z: number; r: number; hh: number }
+const UP = new Vector3(0, 1, 0);
+export const yawQuat = (yaw: number) => {
+  const q = new Quaternion().setFromAxisAngle(UP, yaw);
+  return { x: q.x, y: q.y, z: q.z, w: q.w };
+};
+const _m = new Vector3();
+const FWD = new Vector3(0, 0, 1);
+export const dirQuat = (dx: number, dy: number, dz: number) => {
+  const yaw = new Quaternion().setFromAxisAngle(UP, Math.atan2(dx, dz));
+  _m.set(dx, dy, dz).normalize();
+  const pitch = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.asin(_m.y));
+  const q = yaw.multiply(pitch);
+  void FWD;
+  return { x: q.x, y: q.y, z: q.z, w: q.w };
+};
+
+export class TriSoup {
+  pos: number[] = [];
+  idx: number[] = [];
+  quad(a: V3, b: V3, c: V3, d: V3) {
+    const i = this.pos.length / 3;
+    this.pos.push(...a, ...b, ...c, ...d);
+    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+  tri(a: V3, b: V3, c: V3) {
+    const i = this.pos.length / 3;
+    this.pos.push(...a, ...b, ...c);
+    this.idx.push(i, i + 1, i + 2);
+  }
+}

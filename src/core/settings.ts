@@ -1,0 +1,27 @@
+export type Quality = 'low' | 'medium' | 'high';
+export interface Settings {
+  quality: Quality;
+  autoScale: boolean;
+  volume: number;
+  mouse: number;
+  invertY: boolean;
+  shake: boolean;
+  fps: boolean;
+}
+const KEY = 'run.settings.v1';
+const DEFAULTS: Settings = { quality: 'medium', autoScale: true, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false };
+
+export const settings: Settings = { ...DEFAULTS };
+try {
+  const raw = localStorage.getItem(KEY);
+  if (raw) {
+    const saved = JSON.parse(raw) as Partial<Settings>;
+    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+      if (typeof saved[k] === typeof DEFAULTS[k]) (settings as unknown as Record<string, unknown>)[k] = saved[k];
+    }
+  }
+} catch { /* 隐私模式下没有本地存储，使用默认值 */ }
+
+export function saveSettings() {
+  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 同上 */ }
+}
