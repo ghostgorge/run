@@ -4,6 +4,8 @@
 
 目前完成第 1 步：能开。地图、选车、驾驶手感和视角切换都已可用，警车从第 2 步开始加入。
 
+**在线试玩**：https://ghostgorge.github.io/run/ （电脑上的 Chrome 或 Edge，需要键盘或手柄）
+
 ## 运行
 
 需要 Node.js 22 以上。
@@ -61,6 +63,10 @@ tools/       map-preview.ts 输出俯视图，tune.ts 输出各车性能表
 ```
 
 想改地图，从 `src/world/layout.ts` 的 `NODES` 和 `EDGES` 入手：加一条路，路面、护栏、地形和小地图会自动跟上。
+
+## 在线版本
+
+线上页面来自 `gh-pages` 分支，里面只有 `npm run build` 的产物，不要手动改。源码更新后重新构建，再把 `dist/` 推到这个分支，线上版本才会变。
 
 ## 计划
 
