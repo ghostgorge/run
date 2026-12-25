@@ -27,14 +27,19 @@ export interface Wheel {
   steer: number;
   /** 打滑程度 0..1，用于胎痕、烟和声音 */
   slip: number;
-  /** 抓地系数：爆胎后会降低（第 2 步使用） */
+  /** 抓地系数（警车按级别略有加成） */
   grip: number;
+  /** 爆胎：抓地下降、半径变小、滚动阻力变大 */
+  flat: boolean;
 }
 
 const FWD = new Vector3(0, 0, 1);
 const UP = new Vector3(0, 1, 0);
 const LEFT = new Vector3(1, 0, 0);
 const SURFACE_GRIP: Record<Surface, number> = { asphalt: 1, dirt: 0, grass: 0, hard: 0.9 };
+
+const FLAT_RADIUS = 0.84;
+const FLAT_GRIP = 0.6;
 
 const v = { a: new Vector3(), b: new Vector3(), c: new Vector3(), r: new Vector3(), vel: new Vector3(), wf: new Vector3(), ws: new Vector3(), f: new Vector3(), p: new Vector3() };
 
@@ -56,6 +61,8 @@ export class VehiclePhysics {
   /** 车身侧偏角 */
   sideslip = 0;
   steerInput = 0;
+  /** 当前车速下方向打满对应的前轮转角 */
+  steerLimit = 0.5;
   steer = 0;
   throttle = 0;
   braking = 0;
@@ -73,6 +80,8 @@ export class VehiclePhysics {
   longAccel = 0;
   /** 摩托倾角（只影响画面） */
   lean = 0;
+  /** 动力倍率：警车追赶时使用 */
+  boost = 1;
 
   private readonly k: number;
   private readonly c: number;
@@ -108,7 +117,7 @@ export class VehiclePhysics {
         front, left,
         hard: new Vector3((left ? 1 : -1) * (s.track / 2), s.wheelR + this.rest - sag, front ? s.axleF : -s.axleR),
         contact: false, length: this.rest - sag, compression: sag, point: new Vector3(), normal: new Vector3(0, 1, 0), surface: 'asphalt',
-        load: 0, spin: 0, spinRate: 0, steer: 0, slip: 0, grip: 1,
+        load: 0, spin: 0, spinRate: 0, steer: 0, slip: 0, grip: 1, flat: false,
       });
     }
     // 由极速反推空气阻力
@@ -142,6 +151,18 @@ export class VehiclePhysics {
     add(RAPIER.ColliderDesc.roundCuboid(cw - 0.08, (top - y1) / 2 - 0.02, cl - 0.08, 0.08).setTranslation(0, (top + y1) / 2 - 0.06, s.bike ? -0.1 : -hl * 0.08));
   }
 
+  /** 扎破一个轮胎；摩托前后各算一个 */
+  puncture(i: number) {
+    const list = this.spec.bike ? [i & 2, (i & 2) + 1] : [i];
+    let hit = false;
+    for (const k of list) if (!this.wheels[k].flat) { this.wheels[k].flat = true; hit = true; }
+    return hit;
+  }
+  repair() { for (const w of this.wheels) w.flat = false; }
+  get flats() { return this.wheels.filter((w) => w.flat).length / (this.spec.bike ? 2 : 1); }
+  /** 爆胎后车轮的有效半径 */
+  radius(w: Wheel) { return this.spec.wheelR * (w.flat ? FLAT_RADIUS : 1); }
+
   place(x: number, y: number, z: number, yaw: number) {
     const q = this.rot.setFromAxisAngle(UP, yaw);
     this.body.setTranslation({ x, y, z }, true);
@@ -154,6 +175,12 @@ export class VehiclePhysics {
     this.prevPos.copy(this.pos);
     this.prevRot.copy(this.rot);
     this.expected.set(0, 0, 0);
+  }
+
+  /** 放好之后以某个速度出发 */
+  launch(speed: number) {
+    this.body.setLinvel({ x: this.fwd.x * speed, y: 0, z: this.fwd.z * speed }, true);
+    this.sync();
   }
 
   private sync() {
@@ -207,6 +234,7 @@ export class VehiclePhysics {
     const L = s.axleF + s.axleR;
     const max = (s.steerMax * Math.PI) / 180;
     const limit = Math.min(max, Math.atan((L * s.gripF * this.gravity * 0.92) / Math.max(1, speed * speed)) + 0.115);
+    this.steerLimit = limit;
     const yawRate = this.ang.dot(this.up);
     const align = abs > 4 && speed > 0 ? Math.atan2(lat + yawRate * s.axleF, abs) : 0;
     const drifting = smoothstep(0.12, 0.3, Math.abs(this.sideslip));
@@ -225,7 +253,8 @@ export class VehiclePhysics {
       const o = v.a.copy(w.hard).applyQuaternion(this.rot).add(this.pos);
       this.ray.origin = { x: o.x, y: o.y, z: o.z };
       this.ray.dir = { x: -this.up.x, y: -this.up.y, z: -this.up.z };
-      const reach = this.rest + s.wheelR;
+      const radius = this.radius(w);
+      const reach = this.rest + radius;
       const hit = this.physics.world.castRayAndGetNormal(this.ray, reach, false, undefined, GROUPS.ray);
       const was = w.length;
       w.contact = false;
@@ -233,7 +262,7 @@ export class VehiclePhysics {
         w.normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
         if (w.normal.dot(this.up) > 0.35) {
           w.contact = true;
-          w.length = hit.timeOfImpact - s.wheelR;
+          w.length = hit.timeOfImpact - radius;
           w.point.copy(o).addScaledVector(this.up, -hit.timeOfImpact);
           w.surface = this.physics.surface(hit.collider.handle);
         }
@@ -291,7 +320,7 @@ export class VehiclePhysics {
       const vS = vel.dot(ws);
 
       const off = SURFACE_GRIP[w.surface] || (w.surface === 'dirt' ? lerp(s.offroad, 1, 0.45) : s.offroad);
-      const mu = (w.front ? s.gripF : s.gripR) * off * w.grip;
+      const mu = (w.front ? s.gripF : s.gripR) * off * w.grip * (w.flat ? FLAT_GRIP : 1);
       const N = w.load;
       const peak = mu * N;
 
@@ -332,7 +361,9 @@ export class VehiclePhysics {
         }
         // 草地与土路的滚动阻力
         const soft = w.surface === 'grass' ? (1.02 - s.offroad) * 3.2 : w.surface === 'dirt' ? (1.02 - s.offroad) * 1.1 : 0.05;
-        fL -= Math.sign(vF) * Math.min(s.mass * 0.25 * soft, capF);
+        // 爆胎后轮圈拖地：越快阻力越大
+        const drag = w.flat ? 1.1 + abs * 0.085 : 0;
+        fL -= Math.sign(vF) * Math.min(s.mass * 0.25 * (soft + drag), capF);
       }
       const total = Math.hypot(fS, fL);
       if (total > peak * 1.04) { const q = (peak * 1.04) / total; fS *= q; fL *= q; }
@@ -379,7 +410,7 @@ export class VehiclePhysics {
 
   private engineForce(abs: number) {
     const s = this.spec;
-    return s.mass * s.pull * Math.min(1, s.powerSpeed / Math.max(abs, 0.1));
+    return s.mass * s.pull * this.boost * Math.min(1, (s.powerSpeed * this.boost) / Math.max(abs, 0.1));
   }
   private push(impulse: Vector3, at: Vector3) {
     this.body.applyImpulseAtPoint(impulse, at, true);

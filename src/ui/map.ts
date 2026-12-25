@@ -93,6 +93,67 @@ function arrow(g: CanvasRenderingContext2D, r: number) {
   g.fill();
 }
 
+/** 地图上的警情 */
+export interface Intel {
+  units: { x: number; z: number; yaw: number; alert: boolean }[];
+  blocks: { x: number; z: number; yaw: number; half: number; spikes: boolean }[];
+  /** 搜索圈 */
+  search: { x: number; z: number; r: number } | null;
+  /** 0..1 之间循环，用于闪烁 */
+  beat: number;
+}
+const RED = '#ff3b2e';
+const BLUE = '#3f8cff';
+
+/** 在已经平移、旋转、缩放到“米”的坐标系之外绘制：to 把世界坐标变成屏幕坐标 */
+function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: number) => [number, number], turn: number, scale: number, size: number) {
+  if (i.search) {
+    const [x, y] = to(i.search.x, i.search.z);
+    g.beginPath();
+    g.arc(x, y, i.search.r * scale, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(226,40,28,.2)';
+    g.fill();
+    g.lineWidth = size * 0.3;
+    g.strokeStyle = 'rgba(255,59,46,.85)';
+    g.stroke();
+    // 搜索时显示警车的视野，方便绕开
+    for (const u of i.units) {
+      const [a, b] = to(u.x, u.z);
+      const dir = turn - u.yaw + Math.PI / 2;
+      g.beginPath();
+      g.moveTo(a, b);
+      g.arc(a, b, 62 * scale + size, dir - 1.1, dir + 1.1);
+      g.closePath();
+      g.fillStyle = 'rgba(120,175,255,.3)';
+      g.fill();
+    }
+  }
+  for (const b of i.blocks) {
+    const [x, y] = to(b.x, b.z);
+    g.save();
+    g.translate(x, y);
+    g.rotate(turn - b.yaw);
+    const w = Math.max(size * 1.5, b.half * scale);
+    const h = size * 0.62;
+    g.fillStyle = '#14181b';
+    g.fillRect(-w - 1.5, -h / 2 - 1.5, w * 2 + 3, h + 3);
+    g.fillStyle = b.spikes ? '#f5f4ef' : RED;
+    g.fillRect(-w, -h / 2, w * 2, h);
+    if (b.spikes) { g.fillStyle = '#14181b'; for (let k = -w + 1; k < w - 1; k += h * 1.1) { g.beginPath(); g.moveTo(k, h / 2); g.lineTo(k + h * 0.5, -h / 2); g.lineTo(k + h, h / 2); g.fill(); } }
+    g.restore();
+  }
+  i.units.forEach((u, k) => {
+    const [x, y] = to(u.x, u.z);
+    g.beginPath();
+    g.arc(x, y, size * 0.62, 0, Math.PI * 2);
+    g.fillStyle = u.alert ? ((i.beat + (k % 2) * 0.5) % 1 < 0.5 ? RED : BLUE) : BLUE;
+    g.fill();
+    g.lineWidth = size * 0.24;
+    g.strokeStyle = '#fff';
+    g.stroke();
+  });
+}
+
 export class MiniMap {
   readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
@@ -104,7 +165,7 @@ export class MiniMap {
     this.canvas.setAttribute('role', 'img');
     this.canvas.setAttribute('aria-label', '小地图');
   }
-  draw(x: number, z: number, yaw: number, speed: number, dt: number) {
+  draw(x: number, z: number, yaw: number, speed: number, dt: number, intel: Intel | null = null) {
     const { g } = this;
     const d = this.canvas.width / this.w;
     this.zoom = damp(this.zoom, lerp(0.66, 0.34, clamp(speed / 60, 0, 1)), 1.6, dt);
@@ -120,6 +181,12 @@ export class MiniMap {
     g.imageSmoothingQuality = 'high';
     g.drawImage(this.base, -toMap(x), -toMap(z));
     g.setTransform(d, 0, 0, d, 0, 0);
+    if (intel) {
+      const turn = yaw + Math.PI;
+      const c = Math.cos(turn) * this.zoom;
+      const s = Math.sin(turn) * this.zoom;
+      drawIntel(g, intel, (px, pz) => [cx + (px - x) * c - (pz - z) * s, cy + (px - x) * s + (pz - z) * c], turn, this.zoom, 8);
+    }
     // 北
     const nx = -Math.sin(yaw + Math.PI) * -1;
     const ny = -Math.cos(yaw + Math.PI);
@@ -139,7 +206,7 @@ export class MiniMap {
 }
 
 /** 全图：底图 + 地名 + 自己的位置 */
-export function drawBigMap(canvas: HTMLCanvasElement, base: HTMLCanvasElement, me: { x: number; z: number; yaw: number } | null, labels = true) {
+export function drawBigMap(canvas: HTMLCanvasElement, base: HTMLCanvasElement, me: { x: number; z: number; yaw: number } | null, labels = true, intel: Intel | null = null) {
   const g = canvas.getContext('2d')!;
   const n = canvas.width;
   const k = n / SIZE;
@@ -162,6 +229,7 @@ export function drawBigMap(canvas: HTMLCanvasElement, base: HTMLCanvasElement, m
     for (const [s, x, z, px] of LABELS) write(s, x, z, clamp(px * 0.6, 14, 20), '#ffffff');
     for (const i of INTERCHANGES) write(i.name, i.x * 0.93, i.z * 0.93, 12.5, '#c8d0d3');
   }
+  if (intel) drawIntel(g, intel, (x, z) => [toMap(x) * k, toMap(z) * k], 0, K * k, 11 * css);
   if (me) {
     g.translate(toMap(me.x) * k, toMap(me.z) * k);
     g.rotate(Math.PI - me.yaw);

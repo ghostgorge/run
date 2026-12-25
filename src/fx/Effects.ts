@@ -178,14 +178,15 @@ export class Effects {
   }
 
   /** 每帧：轮胎烟与尘土 */
-  update(dt: number, car: VehiclePhysics | null, cam: Vector3) {
-    if (car) {
-      const speed = car.vel.length();
-      this.emit += dt * 60;
-      while (this.emit >= 1) {
-        this.emit--;
+  update(dt: number, cars: VehiclePhysics[], cam: Vector3) {
+    this.emit = Math.min(4, this.emit + dt * 60);
+    for (; this.emit >= 1; this.emit--) {
+      for (const car of cars) {
+        const speed = car.vel.length();
         for (const w of car.wheels) {
           if (!w.contact || (car.spec.bike && !w.left)) continue;
+          // 爆胎后轮圈擦地
+          if (w.flat && speed > 7 && Math.random() < 0.35) this.sparks(w.point, car.vel, 0);
           if (w.surface === 'asphalt' || w.surface === 'hard') {
             if (w.slip > 0.4 && Math.random() < w.slip * 0.6) this.smoke(w.point, car.vel, w.slip);
           } else if (speed > 5 && Math.random() < clamp01(speed / 32 + w.slip * 0.5) * 0.55) this.dust(w.point, car.vel, w.surface, speed);
@@ -193,6 +194,10 @@ export class Effects {
       }
     }
     this.puffs.update(dt, cam);
+  }
+  /** 报废的车冒黑烟 */
+  smolder(at: Vector3, k = 1) {
+    this.puffs.add({ x: at.x + rnd(-0.3, 0.3), y: at.y, z: at.z + rnd(-0.3, 0.3), vx: rnd(-0.3, 0.6), vy: rnd(1.4, 2.6), vz: rnd(-0.3, 0.3), age: 0, life: rnd(1.6, 2.8), s0: 0.3, s1: rnd(1.4, 2.4), a: 0.5 * k, r: 0.07, g: 0.07, b: 0.075, rot: rnd(0, 6), grav: -0.3, stretch: 0 });
   }
   /** 渲染之后调用 */
   afterRender() { this.skids.flushRanges(); }

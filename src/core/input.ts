@@ -1,9 +1,10 @@
 import { clamp } from './math';
 
-export type Action = 'view' | 'reset' | 'map' | 'pause' | 'confirm' | 'left' | 'right' | 'up' | 'down' | 'lights';
+export type Action = 'star0' | 'star1' | 'star2' | 'star3' | 'star4' | 'star5' | 'view' | 'reset' | 'map' | 'pause' | 'confirm' | 'left' | 'right' | 'up' | 'down' | 'lights';
 
 const KEYS: Record<string, Action> = {
   KeyV: 'view', KeyR: 'reset', KeyM: 'map', Escape: 'pause', KeyP: 'pause', Enter: 'confirm', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyL: 'lights',
+  Digit0: 'star0', Digit1: 'star1', Digit2: 'star2', Digit3: 'star3', Digit4: 'star4', Digit5: 'star5',
 };
 /** 标准手柄布局 */
 const PAD: [number, Action][] = [[3, 'view'], [2, 'reset'], [8, 'map'], [9, 'pause'], [0, 'confirm'], [14, 'left'], [15, 'right'], [12, 'up'], [13, 'down'], [11, 'lights']];

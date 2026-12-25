@@ -1,0 +1,185 @@
+import {
+  BoxGeometry, CanvasTexture, Color, DynamicDrawUsage, Euler, Frustum, Group, InstancedMesh, type Material, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Sphere, SRGBColorSpace, Vector3,
+} from 'three';
+import type { Glows } from '../fx/Glows';
+import { fleetGeometry } from '../vehicle/models';
+import { type VariantId, VARIANTS } from '../vehicle/variants';
+
+export interface WheelPose { y: number; steer: number; spin: number; flat: boolean }
+export interface FleetItem {
+  variant: VariantId;
+  pos: Vector3;
+  rot: Quaternion;
+  color: Color;
+  brake?: boolean;
+  /** 车轮转角（弧度），没有单独车轮姿态时使用 */
+  spin?: number;
+  wheels?: WheelPose[];
+  /** 警灯：0 关，否则为闪烁相位 */
+  beacon?: number;
+}
+interface Set { paint: InstancedMesh; tail: InstancedMesh; wheel: InstancedMesh; body: InstancedMesh[]; n: number; w: number; cap: number; geo: ReturnType<typeof fleetGeometry> }
+
+const _m = new Matrix4();
+const _b = new Matrix4();
+const _q = new Quaternion();
+const _e = new Euler();
+const _p = new Vector3();
+const _s = new Vector3(1, 1, 1);
+const _one = new Vector3(1, 1, 1);
+const DIM = new Color(0.34, 0.02, 0.015);
+const BRIGHT = new Color(2.6, 0.12, 0.06);
+const RED = new Color(3.4, 0.1, 0.08);
+const BLUE = new Color(0.1, 0.5, 4.2);
+const OFF_R = new Color(0.2, 0.01, 0.01);
+const OFF_B = new Color(0.01, 0.03, 0.22);
+const BEACONS = 48;
+
+function decalTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '900 104px "PingFang SC","Microsoft YaHei","Noto Sans SC","WenQuanYi Zen Hei",sans-serif';
+  const put = (s: string, x: number, y: number, color: string) => { g.fillStyle = color; g.fillText(s, x, y, 236); };
+  put('警察', 128, 68, '#1746a2'); put('特警', 384, 68, '#ffffff');
+  put('警察', 128, 196, '#ffffff'); put('特警', 384, 196, '#16202a');
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** 路上所有“别人的车”：停放、车流、警车。同车型合成一批绘制 */
+export class Fleet {
+  readonly group = new Group();
+  private readonly sets = new Map<VariantId, Set>();
+  private readonly beacons: InstancedMesh;
+  private nBeacon = 0;
+  private readonly frustum = new Frustum();
+  private readonly sphere = new Sphere();
+  private readonly camera = new Vector3();
+  private readonly mats: { paint: Material; detail: Material; glass: Material; tail: Material; wheel: Material; decal: Material };
+  private time = 0;
+  range = 240;
+
+  constructor(private readonly glows: Glows) {
+    this.mats = {
+      paint: new MeshStandardMaterial({ metalness: 0.2, roughness: 0.34, envMapIntensity: 1.2 }),
+      detail: new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 }),
+      glass: new MeshStandardMaterial({ color: 0x141c22, roughness: 0.06, metalness: 0.6, envMapIntensity: 1.8 }),
+      tail: new MeshBasicMaterial(),
+      wheel: new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 }),
+      decal: new MeshStandardMaterial({ map: decalTexture(), transparent: true, alphaTest: 0.3, roughness: 0.5 }),
+    };
+    this.beacons = new InstancedMesh(new BoxGeometry(1, 0.11, 0.26), new MeshBasicMaterial(), BEACONS);
+    this.beacons.setColorAt(0, RED);
+    this.beacons.frustumCulled = false;
+    this.beacons.count = 0;
+    this.group.add(this.beacons);
+  }
+  /** 首次用到某车型时才建模 */
+  private set(id: VariantId): Set {
+    let s = this.sets.get(id);
+    if (s) return s;
+    const geo = fleetGeometry(VARIANTS[id]);
+    const cap = 48;
+    const make = (g: typeof geo.paint, m: Material, n: number, shadow: boolean) => {
+      const o = new InstancedMesh(g, m, n);
+      o.instanceMatrix.setUsage(DynamicDrawUsage);
+      o.castShadow = shadow;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      o.count = 0;
+      this.group.add(o);
+      return o;
+    };
+    const paint = make(geo.paint, this.mats.paint, cap, true);
+    const tail = make(geo.tail, this.mats.tail, cap, false);
+    for (const o of [paint, tail]) for (let i = 0; i < cap; i++) o.setColorAt(i, _white);
+    const body = [paint, tail, make(geo.detail, this.mats.detail, cap, true), make(geo.glass, this.mats.glass, cap, false)];
+    if (geo.decal) body.push(make(geo.decal, this.mats.decal, cap, false));
+    s = { paint, tail, wheel: make(geo.wheel, this.mats.wheel, cap * 4, true), body, n: 0, w: 0, cap, geo };
+    this.sets.set(id, s);
+    return s;
+  }
+  /** 提前建好警车模型，避免第一次出警时卡顿 */
+  warm(ids: VariantId[]) { for (const id of ids) this.set(id); }
+
+  begin(camera: Vector3, viewProj: Matrix4, dt: number) {
+    this.camera.copy(camera);
+    this.frustum.setFromProjectionMatrix(viewProj);
+    this.time += dt;
+    this.nBeacon = 0;
+    for (const s of this.sets.values()) s.n = s.w = 0;
+  }
+  visible(pos: Vector3, r = 6) { this.sphere.set(pos, r); return this.frustum.intersectsSphere(this.sphere); }
+
+  add(it: FleetItem) {
+    const d = it.pos.distanceTo(this.camera);
+    if (d > this.range) return;
+    // 稍微放大包围球，保留画面外投进来的影子
+    const seen = this.visible(it.pos, d < 60 ? 13 : 7);
+    if (!seen && !it.beacon) return;
+    const set = this.set(it.variant);
+    const spec = VARIANTS[it.variant];
+    _b.compose(it.pos, it.rot, _one);
+    if (seen && set.n < set.cap) {
+      const i = set.n++;
+      for (const m of set.body) m.setMatrixAt(i, _b);
+      set.paint.setColorAt(i, it.color);
+      set.tail.setColorAt(i, it.brake ? BRIGHT : DIM);
+      if (d < 150) for (let k = 0; k < 4; k++) {
+        const left = k % 2 === 0;
+        const front = k < 2;
+        const w = it.wheels?.[k];
+        // 右侧车轮转 180 度，保持外侧朝外
+        _e.set(0, (w ? w.steer : 0) + (left ? 0 : Math.PI), 0);
+        _q.setFromEuler(_e);
+        _q.multiply(_spin.setFromAxisAngle(_x, (w ? w.spin : it.spin ?? 0) * (left ? 1 : -1)));
+        const f = w?.flat ? 0.84 : 1;
+        _s.set(w?.flat ? 1.25 : 1, f, f);
+        _p.set((left ? 1 : -1) * spec.track * 0.5, w ? w.y : spec.wheelR, front ? spec.axleF : -spec.axleR);
+        set.wheel.setMatrixAt(set.w++, _m.compose(_p, _q, _s).premultiply(_b));
+      }
+    }
+    if (it.beacon !== undefined && set.geo.decal && this.nBeacon < BEACONS - 1) {
+      const b = set.geo.beacon;
+      const t = this.time * 2.6 + it.beacon;
+      const f = t % 1;
+      // 左右交替，各闪两下
+      const on = [it.beacon > 0 && f < 0.5 && f % 0.25 < 0.15, it.beacon > 0 && f >= 0.5 && f % 0.25 < 0.15];
+      for (const k of [0, 1]) {
+        _p.set((k ? -1 : 1) * b.x, b.y, b.z);
+        _s.set(b.x * 1.72, 1, 1);
+        if (seen) {
+          this.beacons.setMatrixAt(this.nBeacon, _m.compose(_p, _id, _s).premultiply(_b));
+          this.beacons.setColorAt(this.nBeacon++, k ? (on[1] ? BLUE : OFF_B) : on[0] ? RED : OFF_R);
+        }
+        if (on[k]) {
+          _p.applyMatrix4(_b);
+          const size = 0.9 + Math.min(2.6, d * 0.022);
+          if (k) this.glows.add(_p.x, _p.y + 0.05, _p.z, size, 0.08, 0.26, 1.3); else this.glows.add(_p.x, _p.y + 0.05, _p.z, size, 1.3, 0.1, 0.07);
+        }
+      }
+    }
+  }
+  end() {
+    for (const s of this.sets.values()) {
+      for (const m of s.body) { m.count = s.n; m.visible = s.n > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      s.wheel.count = s.w;
+      s.wheel.visible = s.w > 0;
+      s.wheel.instanceMatrix.needsUpdate = true;
+    }
+    this.beacons.count = this.nBeacon;
+    this.beacons.visible = this.nBeacon > 0;
+    this.beacons.instanceMatrix.needsUpdate = true;
+    if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
+  }
+}
+const _white = new Color(1, 1, 1);
+const _spin = new Quaternion();
+const _x = new Vector3(1, 0, 0);
+const _id = new Quaternion();

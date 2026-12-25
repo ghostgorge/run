@@ -33,6 +33,7 @@ export class VehicleView {
         w.rotation.set(0, 0, 0);
         if (i === 0) w.rotateY(car.steer * 0.7);
         w.rotateX(a.spin + a.spinRate * lag);
+        w.scale.setScalar(a.flat ? 0.86 : 1);
       }
       if (m.fork) m.fork.rotation.y = 0;
       if (m.rider) { m.rider.rotation.z = car.lean * 0.12; m.rider.position.z = 0; }
@@ -43,6 +44,7 @@ export class VehicleView {
         g.rotation.set(0, 0, 0);
         g.rotateY(w.steer);
         g.rotateX(w.spin + w.spinRate * lag);
+        g.scale.set(w.flat ? 1.22 : 1, w.flat ? 0.84 : 1, w.flat ? 0.84 : 1);
       });
     }
     this.brake = damp(this.brake, car.braking > 0.05 || car.handbrake ? 1 : 0, 24, dt);

@@ -3,7 +3,7 @@ import {
 } from 'three';
 import { Geo, rgb, type RGB } from '../core/geo';
 import { clamp01, lerp, smoothstep } from '../core/math';
-import type { VehicleId, VehicleSpec } from './specs';
+import type { ShapeId, VehicleSpec } from './specs';
 
 /**
  * 参数化车模：侧面轮廓 × 俯视收窄 × 截面曲线放样出车身，再用贴合曲面的薄片加上车窗、车灯和接缝。
@@ -61,7 +61,7 @@ interface CarShape {
   bed?: { z0: number; z1: number; floor: number };
 }
 
-const SHAPES: Partial<Record<VehicleId, CarShape>> = {
+const SHAPES: Partial<Record<ShapeId, CarShape>> = {
   sport: {
     top: [[-2.25, 0.84], [-1.95, 0.9], [-1.3, 0.92], [-0.6, 0.85], [0.7, 0.82], [1.36, 0.8], [1.8, 0.69], [2.25, 0.52]],
     bottom: [[-2.25, 0.36], [-1.85, 0.2], [1.85, 0.17], [2.25, 0.22]],
@@ -91,6 +91,28 @@ const SHAPES: Partial<Record<VehicleId, CarShape>> = {
     cab: { a: 1.22, b: 0.56, c: -0.52, d: -0.7, roof: 1.83, half: 0.73, windows: [[0.09, 0.42], [0.46, 0.88]] }, arch: 0.5, flare: 0.06,
     bed: { z0: -2.58, z1: -0.78, floor: 0.72 },
   },
+  van: {
+    top: [[-2.45, 1.1], [-2, 1.12], [1.4, 1.12], [1.95, 1.05], [2.45, 0.86]],
+    bottom: [[-2.45, 0.42], [-2, 0.3], [2, 0.28], [2.45, 0.36]],
+    section: [[0, 0.95], [0.14, 0.985], [0.45, 1], [0.8, 0.99], [1, 0.96]],
+    planTaper: 0.07, planPow: 7, noseSlant: [[0, -0.04], [0.4, 0.01], [1, -0.16]], tailSlant: [[0, 0.04], [1, 0]], bulge: 0.12, crown: 0.03,
+    cab: { a: 1.86, b: 1.02, c: -2.28, d: -2.4, roof: 1.93, half: 0.79, windows: [[0.05, 0.32], [0.36, 0.63], [0.68, 0.93]] }, arch: 0.385, flare: 0.01,
+  },
+  truck: {
+    top: [[-3.4, 1.0], [1, 1.0], [1.4, 1.3], [2.9, 1.3], [3.4, 1.16]],
+    bottom: [[-3.4, 0.62], [-2.9, 0.52], [2.9, 0.42], [3.4, 0.46]],
+    section: [[0, 0.95], [0.14, 0.99], [0.5, 1], [1, 0.98]],
+    planTaper: 0.04, planPow: 9, noseSlant: [[0, 0], [1, -0.05]], tailSlant: [[0, 0], [1, 0]], bulge: 0.05, crown: 0.02,
+    cab: { a: 3.24, b: 2.86, c: 1.5, d: 1.42, roof: 2.35, half: 0.92, windows: [[0.2, 0.86]] }, arch: 0.5, flare: 0.01,
+    bed: { z0: -3.34, z1: 1.2, floor: 0.92 },
+  },
+  armor: {
+    top: [[-2.95, 1.5], [-2.6, 1.52], [1.7, 1.52], [2.5, 1.44], [2.95, 1.26]],
+    bottom: [[-2.95, 0.62], [-2.4, 0.5], [2.4, 0.5], [2.95, 0.6]],
+    section: [[0, 0.93], [0.2, 0.985], [0.45, 1], [0.8, 0.985], [1, 0.95]],
+    planTaper: 0.06, planPow: 8, noseSlant: [[0, -0.05], [0.4, 0.03], [1, -0.14]], tailSlant: [[0, 0.05], [1, 0]], bulge: 0.04, crown: 0.02,
+    cab: { a: 1.74, b: 1.34, c: -2.78, d: -2.88, roof: 2.62, half: 0.98, windows: [[0.1, 0.22], [0.32, 0.44], [0.54, 0.66], [0.78, 0.93]] }, arch: 0.6, flare: 0.05,
+  },
 };
 
 type Surf = (u: number, v: number) => P3;
@@ -119,6 +141,7 @@ function patch(g: Geo, f: Surf, u0: number, u1: number, v0: number, v1: number, 
 }
 
 function buildCar(spec: VehicleSpec, sh: CarShape) {
+  const style: ShapeId = spec.shape ?? spec.id;
   const parts = newParts();
   const cab = newParts();
   const H = spec.length / 2;
@@ -272,13 +295,13 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
   grid(cab.paint, cu, [-1, -0.7, -0.35, 0, 0.35, 0.7, 1], roofF, false, ONE);
   const GL: RGB = [1, 1, 1];
   patch(cab.glass, screen(1), -0.93, 0.93, 0.03, 0.95, 8, 4, GL, 0.007);
-  patch(cab.glass, screen(0), -0.9, 0.9, spec.id === 'pickup' ? 0.2 : 0.06, 0.92, 8, 4, GL, 0.007, true);
+  patch(cab.glass, screen(0), -0.9, 0.9, style === 'pickup' ? 0.2 : 0.06, 0.92, 8, 4, GL, 0.007, true);
   for (const [w0, w1] of windows) {
     patch(cab.glass, cabSide(1), w0, w1, 0.09, 0.92, 5, 4, GL, 0.008, true);
     patch(cab.glass, cabSide(-1), w0, w1, 0.09, 0.92, 5, 4, GL, 0.008);
   }
   // 窗沿饰条
-  for (const sx of [1, -1]) patch(cab.trim, cabSide(sx), 0.03, 0.97, 0.0, 0.05, 10, 1, spec.id === 'sedan' ? CHROME : BLACK, 0.012, sx > 0);
+  for (const sx of [1, -1]) patch(cab.trim, cabSide(sx), 0.03, 0.97, 0.0, 0.05, 10, 1, style === 'sedan' ? CHROME : BLACK, 0.012, sx > 0);
 
   // ── 细节 ──
   const sideP = (part: Geo, z0: number, z1: number, v0: number, v1: number, col: RGB, off = 0.006, nu = 6, nv = 3) => {
@@ -287,16 +310,16 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
   };
   const seam = (z: number, v0: number, v1: number) => sideP(t, z, z + 0.014, v0, v1, BLACK, 0.004, 1, 8);
   const L1: RGB = [1, 1, 1];
-  const doorF = za - (spec.id === 'sport' ? 0.12 : 0.02);
+  const doorF = za - (style === 'sport' ? 0.12 : 0.02);
   seam(doorF, 0.12, 1);
-  if (spec.id === 'sport') { seam(-0.62, 0.14, 1); } else { seam(lerp(zd, za, windows.length > 2 ? 0.62 : 0.5), 0.12, 1); seam(Math.max(-spec.axleR + sh.arch + 0.02, zd + 0.1), 0.35, 1); }
+  if (style === 'sport') { seam(-0.62, 0.14, 1); } else { seam(lerp(zd, za, windows.length > 2 ? 0.62 : 0.5), 0.12, 1); seam(Math.max(-spec.axleR + sh.arch + 0.02, zd + 0.1), 0.35, 1); }
   // 裙边
   sideP(t, -spec.axleR + sh.arch, spec.axleF - sh.arch, 0, 0.11, DARK, 0.012, 12, 1);
   // 把手与后视镜
   for (const sx of [1, -1]) {
-    for (const z of spec.id === 'sport' ? [-0.42] : [lerp(zd, za, 0.56), lerp(zd, za, 0.2)]) {
+    for (const z of style === 'sport' ? [-0.42] : [lerp(zd, za, 0.56), lerp(zd, za, 0.2)]) {
       const p = side(sx, false)(z, 0.86);
-      (spec.id === 'sedan' ? parts.metal : t).box(p[0] + sx * 0.015, p[1], p[2], 0.035, 0.035, 0.17, 0, spec.id === 'sedan' ? CHROME : BLACK, { bottom: true });
+      (style === 'sedan' ? parts.metal : t).box(p[0] + sx * 0.015, p[1], p[2], 0.035, 0.035, 0.17, 0, style === 'sedan' ? CHROME : BLACK, { bottom: true });
     }
     const m = cabSide(sx)(0.93, 0.12);
     cab.paint.box(m[0] + sx * 0.17, m[1] + 0.01, m[2] - 0.06, 0.2, spec.height > 1.7 ? 0.24 : 0.14, 0.1, sx * 0.25, ONE, { bottom: true });
@@ -309,7 +332,7 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
     const p = f(0, v);
     parts.metal.box(p[0], p[1] - 0.06, p[2] + sgn * 0.02, 0.44, 0.13, 0.02, 0, rgb(0x1f56b8), { bottom: true });
   };
-  if (spec.id === 'sport') {
+  if (style === 'sport') {
     F(t, -0.62, 0.62, 0.06, 0.34, BLACK); F(t, -0.96, -0.7, 0.1, 0.36, BLACK); F(t, 0.7, 0.96, 0.1, 0.36, BLACK);
     for (const s of [1, -1]) { F(parts.head, s * 0.56, s * 0.99, 0.7, 0.84, L1); }
     sideP(parts.head, H - 0.32, H - 0.005, 0.7, 0.84, L1);
@@ -326,7 +349,7 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
     t.box(0, 0.15, H - 0.12, 1.5, 0.03, 0.5, 0, BLACK, { bottom: true });
     for (const s of [1, -1]) { const p = topF(1.25, s * 0.42); t.box(p[0], p[1] + 0.002, p[2], 0.2, 0.014, 0.36, 0, BLACK); }
     plate(rear, 0.5, -1);
-  } else if (spec.id === 'sedan') {
+  } else if (style === 'sedan') {
     F(t, -0.5, 0.5, 0.46, 0.76, BLACK); F(t, -0.85, 0.85, 0.05, 0.22, DARK);
     for (let k = 0; k < 4; k++) F(parts.metal, -0.48, 0.48, 0.5 + k * 0.065, 0.515 + k * 0.065, CHROME, 0.014);
     for (const s of [1, -1]) F(parts.head, s * 0.55, s * 0.99, 0.62, 0.8, L1);
@@ -336,7 +359,8 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
     R(parts.metal, -0.46, 0.46, 0.74, 0.77, CHROME); R(t, -0.9, 0.9, 0.02, 0.2, DARK);
     plate(front, 0.34, 1); plate(rear, 0.5, -1);
   } else {
-    const pick = spec.id === 'pickup';
+    const pick = style === 'pickup';
+    const heavy = style === 'armor';
     F(t, -0.62, 0.62, 0.5, 0.86, BLACK);
     for (let k = -3; k <= 3; k++) F(pick ? parts.metal : parts.paint, k * 0.165 - 0.02, k * 0.165 + 0.02, 0.5, 0.86, pick ? CHROME : ONE, 0.016);
     for (const s of [1, -1]) F(parts.head, s * 0.68, s * 0.96, 0.56, 0.84, L1);
@@ -353,6 +377,25 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
       t.beam([-0.72, 1.86, -0.86], [0.72, 1.86, -0.86], 0.08, 0.08, BLACK);
       for (const x of [-0.5, -0.17, 0.17, 0.5]) { t.box(x, 1.9, -0.86, 0.24, 0.17, 0.12, 0, BLACK, { bottom: true }); parts.head.box(x, 1.915, -0.79, 0.2, 0.13, 0.02, 0, L1); }
       plate(rear, 0.55, -1);
+    } else if (style === 'truck') {
+      const box = rgb(0xe6e4dc);
+      t.box(0, 0.94, -1.08, 2.26, 1.92, 4.56, 0, box);
+      for (let k = 0; k < 7; k++) for (const s of [1, -1]) t.box(s * 1.135, 1.0, -3.1 + k * 0.67, 0.03, 1.8, 0.06, 0, rgb(0xc9c7bf));
+      for (const s of [1, -1]) t.box(s * 0.56, 1.0, -3.375, 1.06, 1.78, 0.03, 0, rgb(0xd4d2ca));
+      t.box(0, 1.4, -3.4, 0.05, 0.9, 0.03, 0, STEEL);
+      plate(rear, 0.4, -1);
+    } else if (style === 'van') {
+      for (const s of [1, -1]) sideP(t, s > 0 ? 0.62 : -1.9, s > 0 ? 0.64 : -0.55, 0.86, 0.88, BLACK, 0.006, 4, 1);
+      plate(rear, 0.55, -1);
+    } else if (heavy) {
+      // 防撞铲、射击口、爬梯
+      const f = front(0, 0.3);
+      t.beam([-1.1, 0.62, H + 0.34], [1.1, 0.62, H + 0.34], 0.16, 0.5, BLACK);
+      t.beam([-1.1, 0.98, H + 0.2], [1.1, 0.98, H + 0.2], 0.14, 0.12, BLACK);
+      for (const s of [1, -1]) { t.beam([s * 0.8, 0.8, H - 0.1], [s * 0.8, 0.72, H + 0.36], 0.14, 0.14, BLACK); t.beam([s * 0.72, 1.5, 2.2], [s * 0.72, 2.5, 1.5], 0.05, 0.05, BLACK); }
+      for (const z of [-2.1, -1.2, -0.3]) for (const s of [1, -1]) cab.trim.box(s * 1.07, 1.72, z, 0.05, 0.12, 0.2, 0, BLACK, { bottom: true });
+      t.box(0, 0.7, -H - 0.12, 1.5, 0.1, 0.3, 0, BLACK, { bottom: true });
+      plate(front, f[1] > 0 ? 0.62 : 0.6, 1); plate(rear, 0.5, -1);
     } else {
       for (const s of [1, -1]) { cab.trim.beam([s * 0.68, roof + 0.07, zc + 0.15], [s * 0.68, roof + 0.07, zb - 0.1], 0.05, 0.05, BLACK); for (const z of [zc + 0.2, (zb + zc) / 2, zb - 0.15]) cab.trim.box(s * 0.68, roof - 0.02, z, 0.05, 0.09, 0.08, 0, BLACK); }
       for (const z of [-1.6, -1.05, -0.5, 0.05]) cab.trim.beam([-0.68, roof + 0.075, z], [0.68, roof + 0.075, z], 0.05, 0.03, BLACK);
@@ -364,8 +407,58 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
       t.beam([-0.98, 1.05, 1.0], [-0.84, 1.85, 0.52], 0.07, 0.07, BLACK);
     }
   }
-  return { parts, cab };
+
+  // ── 涂装 ──
+  const decal = new Geo();
+  if (spec.livery) {
+    const zF = spec.axleF - sh.arch - 0.05;
+    const zR = -spec.axleR + sh.arch + 0.05;
+    const mid = (zb + zc) / 2;
+    if (spec.livery === 'taxi') {
+      cab.trim.box(0, roof + 0.03, mid + 0.2, 0.62, 0.17, 0.2, 0, rgb(0xf6f4ec), { bottom: true });
+      sideP(t, -H + 0.35, H - 0.45, 0.1, 0.3, rgb(0xf3efe2), 0.007, 20, 1);
+    } else {
+      const swat = spec.livery === 'swat';
+      const band = swat ? rgb(0xe9ecee) : rgb(0x1746a2);
+      sideP(t, zR, zF, 0.4, 0.74, band, 0.007, 14, 2);
+      sideP(t, -H + 0.12, H - 0.2, 0.88, 0.93, band, 0.007, 24, 1);
+      if (!swat) sideP(t, zR, zF, 0.33, 0.37, rgb(0xd8231a), 0.007, 14, 1);
+      const w = Math.min(0.62, (zF - zR) * 0.32);
+      const zc0 = (zF + zR) / 2;
+      const u0 = swat ? 0.5 : 0;
+      for (const sx of [1, -1]) {
+        const f: Surf = (u, v) => side(sx, false)(zc0 + (u - 0.5) * 2 * w * -sx, lerp(0.42, 0.72, v));
+        decalPatch(decal, f, u0, sx);
+      }
+      cab.trim.box(0, roof + 0.02, mid + 0.1, spec.width * 0.6, 0.07, 0.34, 0, BLACK, { bottom: true });
+      // 车顶的字给航拍视角看
+      const rw = half * 0.8;
+      const rf: Surf = (u, v) => [(0.5 - u) * 2 * rw, roof + 0.056, mid - 0.62 + (v - 0.5) * rw];
+      if (style !== 'sport') decalPatch(decal, rf, u0, 1, swat ? 0 : 0.5);
+    }
+  }
+  return { parts, cab, decal };
 }
+/** 带贴图坐标的薄片；字图集：左半“警察”，右半“特警”；下排白字、上排蓝字 */
+function decalPatch(g: Geo, f: Surf, u0: number, sx: number, v0 = 0) {
+  const base = g.count;
+  const n = 6;
+  const e = 1e-3;
+  for (let j = 0; j <= 1; j++) for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const p = f(u, j);
+    const a = f(u + e, j); const b = f(u - e, j); const c = f(u, j + e); const d = f(u, j - e);
+    const nx = (a[1] - b[1]) * (c[2] - d[2]) - (a[2] - b[2]) * (c[1] - d[1]);
+    const ny = (a[2] - b[2]) * (c[0] - d[0]) - (a[0] - b[0]) * (c[2] - d[2]);
+    const nz = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    g.v(p[0] + (nx / l) * 0.014, p[1] + (ny / l) * 0.014, p[2] + (nz / l) * 0.014, nx / l, ny / l, nz / l, u0 + u * 0.5, v0 + j * 0.5);
+  }
+  void sx;
+  const w = n + 1;
+  for (let i = 0; i < n; i++) { const k = base + i; g.idx.push(k, k + 1, k + w, k + 1, k + w + 1, k + w); }
+}
+
 
 // ───────────────────────── 小工具 ─────────────────────────
 
@@ -623,7 +716,7 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
       model.wheels.push(hub);
     }
   } else {
-    const sh = SHAPES[spec.id]!;
+    const sh = SHAPES[spec.shape ?? spec.id]!;
     const { parts, cab } = buildCar(spec, sh);
     addParts(body, parts, mats);
     addParts(cabin, cab, mats);
@@ -645,24 +738,25 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
   return model;
 }
 
-/** 停放车辆用的合并几何：车漆 / 细节 / 玻璃三个绘制批次 */
-export function parkedGeometry(spec: VehicleSpec) {
-  const { parts, cab } = buildCar(spec, SHAPES[spec.id]!);
+/** 实例化绘制用的合并几何：路边停车、车流与警车共用 */
+export function fleetGeometry(spec: VehicleSpec) {
+  const sh = SHAPES[spec.shape ?? spec.id]!;
+  const { parts, cab, decal } = buildCar(spec, sh);
   const paint = new Geo();
   const detail = new Geo();
   const glass = new Geo();
+  const tail = new Geo();
   for (const p of [parts, cab]) {
-    append(paint, p.paint); append(glass, p.glass); append(detail, p.trim); append(detail, p.metal);
-    detail.add(p.head.geometry(), rgb(0xdfe6ea)); detail.add(p.tail.geometry(), rgb(0x8f1410));
+    append(paint, p.paint); append(glass, p.glass); append(detail, p.trim); append(detail, p.metal); append(tail, p.tail);
+    detail.add(p.head.geometry(), rgb(0xdfe6ea));
   }
-  const wg = wheelGeometry(spec);
-  for (const [z, s] of [[spec.axleF, 1], [spec.axleF, -1], [-spec.axleR, 1], [-spec.axleR, -1]]) {
-    const w = new Geo().add(wg);
-    if (s < 0) rotY(w, Math.PI);
-    move(w, (s * spec.track) / 2, spec.wheelR, z);
-    append(detail, w);
-  }
-  return { paint: paint.geometry(), detail: detail.geometry(), glass: glass.geometry() };
+  const { b, c, roof } = sh.cab;
+  return {
+    paint: paint.geometry(), detail: detail.geometry(), glass: glass.geometry(), tail: tail.geometry(), wheel: wheelGeometry(spec),
+    decal: decal.idx.length ? decal.geometry() : null,
+    /** 警灯位置 */
+    beacon: { y: roof + 0.1, z: (b + c) / 2 + 0.1, x: spec.width * 0.17 },
+  };
 }
 
 // ───────────────────────── 车内 ─────────────────────────

@@ -1,7 +1,13 @@
 export type VehicleId = 'sport' | 'sedan' | 'suv' | 'bike' | 'pickup';
+/** 车身外形：除了玩家能开的，还有车流和警车专用的 */
+export type ShapeId = VehicleId | 'van' | 'truck' | 'armor';
+export type Livery = 'police' | 'swat' | 'taxi';
 
 export interface VehicleSpec {
   id: VehicleId;
+  /** 外形与 id 不同时填写 */
+  shape?: ShapeId;
+  livery?: Livery;
   name: string;
   kind: string;
   blurb: string;

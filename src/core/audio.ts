@@ -13,6 +13,7 @@ export class GameAudio {
   private rumble!: GainNode;
   private horn!: GainNode;
   private lastCrash = 0;
+  private sirens: { osc: OscillatorNode; gain: GainNode; pan: StereoPannerNode }[] = [];
   private spec: VehicleSpec | null = null;
 
   /** 必须在用户操作后调用 */
@@ -54,7 +55,39 @@ export class GameAudio {
     hf.frequency.value = 1900;
     this.horn.connect(hf).connect(this.master);
     for (const f of [415, 523]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(this.horn); o.start(); }
+    for (let i = 0; i < 3; i++) {
+      const osc = c.createOscillator();
+      osc.type = 'sawtooth';
+      const f = c.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1250;
+      f.Q.value = 0.8;
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      const pan = c.createStereoPanner();
+      osc.connect(f).connect(gain).connect(pan).connect(this.master);
+      osc.start();
+      this.sirens.push({ osc, gain, pan });
+    }
     if (this.spec) this.setVehicle(this.spec);
+  }
+
+  /** 最近的几辆警车：distance 米，pan 左右 -1..1，doppler 频率倍率 */
+  siren(list: { distance: number; pan: number; doppler: number; phase: number }[], inside: boolean) {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    this.sirens.forEach((s, i) => {
+      const q = list[i];
+      s.gain.gain.setTargetAtTime(q ? (0.17 / (1 + (q.distance / 26) ** 1.7)) * (inside ? 0.55 : 1) : 0, t, 0.08);
+      if (!q) return;
+      const x = t + q.phase * 7;
+      // 远处长鸣，靠近后变成急促的短鸣
+      const tri = (k: number) => Math.abs(((x * k) % 1) * 2 - 1);
+      const f = q.distance < 32 ? lerp(700, 1350, 1 - tri(3.1)) : lerp(560, 1300, (1 - tri(0.23)) ** 0.7);
+      s.osc.frequency.setTargetAtTime(f * q.doppler, t, 0.012);
+      s.pan.pan.setTargetAtTime(clamp(q.pan, -0.9, 0.9), t, 0.05);
+    });
   }
 
   setVehicle(spec: VehicleSpec) {
@@ -167,6 +200,36 @@ export class GameAudio {
     const k = clamp(strength, 0.1, 1);
     this.burst(1700 + Math.random() * 900, 6, 0.6 * k, 0.16);
     this.thump(220, 80, 0.3 * k, 0.12);
+  }
+  /** 爆胎 */
+  pop() {
+    if (!this.ctx) return;
+    this.thump(190, 34, 0.9, 0.2);
+    this.burst(1500, 0.5, 0.9, 0.12);
+    this.burst(3200, 0.6, 0.3, 0.7, 'highpass');
+  }
+  /** 电台开麦 */
+  squelch() {
+    if (!this.ctx) return;
+    this.burst(2100, 2.5, 0.11, 0.1);
+  }
+  /** 星级变化 */
+  alert(up: boolean) {
+    const c = this.ctx;
+    if (!c) return;
+    (up ? [392, 587] : [659, 988]).forEach((f, i) => {
+      const o = c.createOscillator();
+      o.type = up ? 'square' : 'triangle';
+      o.frequency.value = f;
+      const g = c.createGain();
+      const t = c.currentTime + i * 0.13;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(up ? 0.07 : 0.16, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0006, t + (i ? 0.5 : 0.16));
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.55);
+    });
   }
   splash() {
     if (!this.ctx) return;

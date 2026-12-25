@@ -36,7 +36,7 @@ export const PROP_DEFS: Record<PropType, PropDef> = {
 };
 export interface Prop { type: PropType; x: number; y: number; z: number; yaw: number; mesh?: InstancedMesh; index: number }
 
-function propGeometry(type: PropType): BufferGeometry {
+export function propGeometry(type: PropType): BufferGeometry {
   const g = new Geo();
   const steel = t(0x5a6068);
   switch (type) {

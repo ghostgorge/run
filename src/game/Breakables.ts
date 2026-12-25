@@ -23,7 +23,7 @@ export class Breakables {
   private readonly loose = new Map<Prop, Loose>();
   private readonly blockers = new Map<Prop, Collider>();
   private timer = 0;
-  onBreak: (prop: Prop, speed: number, at: Vector3) => void = () => undefined;
+  onBreak: (prop: Prop, speed: number, at: Vector3, by: VehiclePhysics) => void = () => undefined;
 
   constructor(private readonly physics: Physics, props: Prop[]) {
     for (const p of props) {
@@ -44,8 +44,8 @@ export class Breakables {
     }
   }
 
-  /** 物理步之前：预测这一步会碰到的道具 */
-  pre(car: VehiclePhysics) {
+  /** 物理步之前：预测这一步会碰到的道具。main 为玩家的车，低速时会被杆子挡住 */
+  pre(car: VehiclePhysics, main = true) {
     const s = car.spec;
     const v = car.vel.length();
     const reach = s.length / 2 + v * STEP_DT * 1.5 + 0.4;
@@ -63,7 +63,7 @@ export class Breakables {
       if (v < (d.soft ? 0.8 : 3.5)) continue;
       this.release(p, car, v);
     }
-    if (--this.timer <= 0) { this.timer = 12; this.refreshBlockers(car); }
+    if (main && --this.timer <= 0) { this.timer = 12; this.refreshBlockers(car); }
   }
 
   private release(p: Prop, car: VehiclePhysics, v: number) {
@@ -88,7 +88,7 @@ export class Breakables {
     const lv = car.body.linvel();
     car.body.setLinvel({ x: lv.x * (1 - loss), y: lv.y, z: lv.z * (1 - loss) }, true);
     car.vel.multiplyScalar(1 - loss);
-    this.onBreak(p, v, _p.set(p.x, p.y + Math.min(d.hy, 0.7), p.z));
+    this.onBreak(p, v, _p.set(p.x, p.y + Math.min(d.hy, 0.7), p.z), car);
     if (this.loose.size > MAX_LOOSE) {
       let first: Loose | null = null;
       for (const l of this.loose.values()) if (!first || l.age > first.age) first = l;
