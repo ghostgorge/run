@@ -15,8 +15,9 @@ import { Traffic } from '../traffic/Traffic';
 import { drawBaseMap, type Intel } from '../ui/map';
 import { Ui } from '../ui/Ui';
 import { VEHICLES } from '../vehicle/specs';
-import { type DriveInput, VehiclePhysics } from '../vehicle/VehiclePhysics';
-import { VehicleView } from '../vehicle/VehicleView';
+import type { DriveInput, VehiclePhysics } from '../vehicle/VehiclePhysics';
+import type { VehicleView } from '../vehicle/VehicleView';
+import { waterAt } from '../foot/water';
 import { Environment } from '../world/environment';
 import { districtAt, SPAWNS, WATER_Y } from '../world/layout';
 import { lanePose } from '../world/lanes';
@@ -26,6 +27,9 @@ import { Breakables } from './Breakables';
 import { Fleet } from './Fleet';
 import { colorName } from './names';
 import { ParkedCars } from './ParkedCars';
+import { PARKED, type Ride, Rides } from './Rides';
+import { Street } from './Street';
+import type { Suspect } from '../police/suspect';
 
 export type Mode = 'loading' | 'garage' | 'drive' | 'pause' | 'map' | 'busted';
 const IDLE: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -46,6 +50,10 @@ export class Game {
   rig!: CameraRig;
   car!: VehiclePhysics;
   view!: VehicleView;
+  /** 玩家当前（或刚下来）的车 */
+  private ride!: Ride;
+  rides!: Rides;
+  street!: Street;
   breakables!: Breakables;
   parked!: ParkedCars;
   traffic!: Traffic;
@@ -60,6 +68,8 @@ export class Game {
 
   private vehicle = 0;
   private readonly colors = VEHICLES.map(() => 0);
+  /** 现在开的是选车时选的那辆 */
+  private mine = true;
   private spawn = 0;
   private spawns: { x: number; y: number; z: number; yaw: number }[] = [];
   private acc = 0;
@@ -70,6 +80,8 @@ export class Game {
   private readonly blend = { t: 1, pos: new Vector3(), rot: new Quaternion(), fov: 60 };
   private whereTimer = 0;
   private driven = 0;
+  /** 屏幕上显示的警方行动对象：步行时是人，否则是车 */
+  get me(): Suspect { return this.street?.on ? this.street.player : this.car; }
   private stuck = 0;
   private sinking = 0;
   private busy = false;
@@ -89,7 +101,7 @@ export class Game {
     this.input = new Input(canvas);
     this.ui = new Ui({
       vehicle: (i) => this.pickVehicle(i),
-      color: (i) => { this.colors[this.vehicle] = i; this.view.model.setColor(this.car.spec.colors[i]); this.ui.showVehicle(this.car.spec, this.vehicle, i); this.audio.tick(); },
+      color: (i) => { this.colors[this.vehicle] = i; this.view.model.setColor(this.car.spec.colors[i]); this.ride.color = this.car.spec.colors[i]; this.ui.showVehicle(this.car.spec, this.vehicle, i); this.audio.tick(); },
       spawn: (i) => this.pickSpawn(i),
       stars: (n) => this.pickStars(n),
       retry: () => this.retry(),
@@ -134,7 +146,7 @@ export class Game {
       const chips = CHIPS[p.type];
       if (chips) this.fx.shards(at, by.vel, chips);
       else this.fx.sparks(at, by.vel, v * 0.5);
-      if (by !== this.car) { this.audio.clank((v / 22) * Math.max(0, 1 - at.distanceTo(this.car.pos) / 70)); return; }
+      if (by !== this.car) { this.audio.clank((v / 22) * Math.max(0, 1 - at.distanceTo(this.me.pos) / 70)); return; }
       if (v > 8) this.pursuit.crime('property', this.car);
       this.audio.clank(v / 22);
       this.rig.bump(Math.min(0.5, v / 60));
@@ -142,7 +154,10 @@ export class Game {
     };
     this.parked = new ParkedCars(this.physics, this.world.parked);
     this.scene.add(this.fleet.group, this.blocks.group, this.glows.mesh);
+    this.rides = new Rides(this.physics, this.scene);
     this.police();
+    this.street = new Street(this);
+    this.scene.add(this.street.group);
     this.physics.world.step();
     this.rig = new CameraRig(this.physics);
     this.spawns = SPAWNS.map((s) => {
@@ -174,7 +189,7 @@ export class Game {
     const graph = new LaneGraph(this.world.net);
     graph.settle((x, y, z) => this.physics.groundY(x, y, z));
     this.traffic = new Traffic(this.physics, graph);
-    this.traffic.occupied = (p) => (this.car && this.car.pos.distanceTo(p) < 16) || this.pursuit.units.some((u) => u.car.pos.distanceTo(p) < 13);
+    this.traffic.occupied = (p) => (this.car && this.car.pos.distanceTo(p) < 16) || this.rides.left.some((r) => r.car.pos.distanceTo(p) < 10) || (this.street?.on && this.street.player.pos.distanceTo(p) < 14) || this.pursuit.units.some((u) => u.car.pos.distanceTo(p) < 13);
     const see = (p: Vector3) => this.fleet.visible(p);
     this.traffic.onHit = (_c, by, v) => { if (by === this.car && v > 4) this.pursuit.crime('hitCar', this.car, clamp(v / 12, 0.4, 1.6)); };
     this.pursuit = new Pursuit(this.physics, graph, this.world.net, this.traffic, this.parked.cars, {
@@ -184,16 +199,21 @@ export class Game {
           this.ui.starPop();
           this.audio.alert(true);
           this.ui.alert(`${now} 星`, RESPONSE[now].title);
-          this.pursuit.suspect = `一辆${colorName(this.car.spec.colors[this.colors[this.vehicle]])}${this.car.spec.bike ? '摩托' : this.car.spec.kind}`;
         }
       },
       lost: () => undefined,
       spotted: () => this.audio.alert(true),
-      escaped: (s) => { this.audio.alert(false); this.ui.banner('甩掉了', Ui.summary(s) + (this.car.flats ? '。按 R 换轮胎' : '')); },
-      busted: (s) => { this.mode = 'busted'; this.bustedTime = 0; this.wantLock = false; this.input.unlock(); this.ui.busted(s); this.audio.alert(false); },
+      escaped: (s) => { this.audio.alert(false); this.ui.banner('甩掉了', Ui.summary(s) + (this.car.flats && !this.street.on ? '。按 R 换轮胎' : '')); },
+      busted: () => this.fail(true),
+      shoot: (o, from, dir) => this.street.enemyFire(o, from, dir),
+      ran: (o, v, box) => {
+        const near = Math.max(0, 1 - o.pos.distanceTo(this.me.pos) / 60);
+        this.audio.thud(near * Math.min(1, v / 14));
+        if (!this.street.on && Math.hypot(box.x - this.car.pos.x, box.z - this.car.pos.z) < 1) { this.rig.bump(0.2); this.pursuit.crime('hurtPolice', this.car, 1.6); if (v > 13 && this.pursuit.wound(o, v * 4, this.car.fwd, this.car)) this.fx.puff(o.pos, 0.5); }
+      },
       popped: (n) => { this.audio.pop(); this.rig.bump(0.35); this.input.rumble(0.8, 0.6, 260); this.ui.alert('爆胎', n > 1 ? `${n} 个轮胎被地刺扎破，车会跑偏、跑不快` : '一个轮胎被地刺扎破'); },
       unitHit: (u, k) => {
-        const near = Math.max(0, 1 - u.car.pos.distanceTo(this.car.pos) / 90);
+        const near = Math.max(0, 1 - u.car.pos.distanceTo(this.me.pos) / 90);
         if (k > 3 && near > 0) { this.audio.crash(k * near * near); this.fx.sparks(_v.copy(u.car.pos).addScaledVector(u.car.up, 0.5).addScaledVector(u.car.impactDir, -0.9), u.car.vel, k); }
       },
       unitWrecked: (u) => { this.fx.shards(_v.copy(u.car.pos).setY(u.car.pos.y + 0.8), u.car.vel, [0.1, 0.1, 0.11], 14); },
@@ -201,6 +221,43 @@ export class Game {
     }, see);
   }
   private bustedTime = 0;
+  /** 一局结束：被捕或被击倒 */
+  fail(caught: boolean) {
+    if (this.mode === 'busted') return;
+    this.mode = 'busted';
+    this.bustedTime = 0;
+    this.wantLock = false;
+    this.input.unlock();
+    this.ui.busted({ ...this.pursuit.wanted.stats }, caught);
+    this.audio.alert(false);
+  }
+  /** 换成另一辆车；原来那辆留在原地 */
+  setRide(r: Ride) {
+    this.rides.leave(this.ride);
+    if (this.ride.view.model.rider) this.ride.view.model.rider.visible = false;
+    this.seat(r);
+    this.mine = false;
+  }
+  private seat(r: Ride) {
+    this.ride = r;
+    this.car = r.car;
+    this.view = r.view;
+    this.audio.setVehicle(r.car.spec);
+    this.sinking = this.stuck = 0;
+  }
+  /** 回到选车时选的那辆，清掉路上丢下的车 */
+  private fresh() {
+    this.street.reset();
+    this.rides.clear();
+    if (!this.mine) { this.pickVehicle(this.vehicle, true); return; }
+    this.placeAt(this.spawns[this.spawn]);
+  }
+  /** 电台里怎么称呼玩家 */
+  private describe() {
+    if (this.street.on) return '一名穿红夹克的人';
+    const { spec } = this.car;
+    return `一辆${this.ride.siren ? '被抢的' : colorName(this.ride.color)}${spec.bike ? '摩托' : spec.kind}`;
+  }
   /** 重新铺满车流；选车时避开玩家停的那条车道 */
   private restock() {
     const { car, traffic, pursuit } = this;
@@ -219,7 +276,7 @@ export class Game {
     if (this.mode !== 'busted') return;
     this.cut(() => {
       this.pursuit.reset();
-      this.placeAt(this.spawns[this.spawn]);
+      this.fresh();
       this.mode = 'drive';
       this.restock();
       this.ui.screen('drive');
@@ -235,6 +292,7 @@ export class Game {
       units: this.pursuit.units.filter((u) => u.active).map((u) => ({ x: u.car.pos.x, z: u.car.pos.z, yaw: Math.atan2(u.car.fwd.x, u.car.fwd.z), alert: w.state === 'chase' })),
       blocks: this.pursuit.blocks.filter((b) => b.warned || b.age > 1.5).map((b) => ({ x: b.center.x, z: b.center.z, yaw: b.plan.center.yaw, half: (b.plan.to - b.plan.from) / 2, spikes: b.plan.kind === 'spikes' })),
       search: w.state === 'search' ? { x: w.last.x, z: w.last.z, r: w.radius } : null,
+      feet: this.street.dots(),
       beat: (this.time * 1.6) % 1,
     };
   }
@@ -268,9 +326,9 @@ export class Game {
         if (this.mode === 'drive') this.openMap(); else if (this.mode === 'map') this.resume();
       } else if (this.mode === 'pause' && a === 'confirm') this.resume();
       else if (this.mode === 'drive') {
-        if (a === 'view') this.ui.toast(`视角：${this.rig.cycle()}`);
+        if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(`视角：${this.rig.cycle()}`);
         else if (a === 'reset') this.recover();
-        else if (a === 'lights') { this.view.lights = !this.view.lights; this.audio.tick(); }
+        else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? '警笛开' : '警笛关', 900); } } else if (a === 'lights') { this.view.lights = !this.view.lights; this.audio.tick(); }
       }
     });
   }
@@ -282,10 +340,8 @@ export class Game {
     if (!silent) this.audio.tick();
     this.view?.dispose();
     this.car?.dispose();
-    this.car = new VehiclePhysics(this.physics, spec);
-    this.view = new VehicleView(this.car, spec.colors[this.colors[i]]);
-    this.scene.add(this.view.model.root);
-    this.audio.setVehicle(spec);
+    this.seat(this.rides.make(spec, spec.colors[this.colors[i]]));
+    this.mine = true;
     this.placeAt(this.spawns[this.spawn]);
     this.ui.showVehicle(spec, i, this.colors[i]);
   }
@@ -297,6 +353,7 @@ export class Game {
     this.cut(() => { this.placeAt(this.spawns[i]); this.restock(); });
   }
   private placeAt(p: { x: number; y: number; z: number; yaw: number }) {
+    if (this.street.on) this.street.reset();
     const y = this.physics.groundY(p.x, p.y + 3, p.z) ?? p.y;
     this.car.place(p.x, y + 0.04, p.z, p.yaw);
     this.car.body.setLinearDamping(0);
@@ -332,9 +389,9 @@ export class Game {
   private toGarage() {
     this.wantLock = false;
     this.input.unlock();
-    this.cut(() => { this.mode = 'garage'; this.orbit = this.orbitTilt = 0; this.ui.screen('garage'); this.pursuit.reset(); this.ui.hush(); this.placeAt(this.spawns[this.spawn]); this.restock(); });
+    this.cut(() => { this.mode = 'garage'; this.orbit = this.orbitTilt = 0; this.ui.screen('garage'); this.pursuit.reset(); this.ui.hush(); this.fresh(); this.restock(); });
   }
-  private blendFrom(seconds: number) {
+  blendFrom(seconds: number) {
     const c = this.rig.camera;
     this.blend.t = 0;
     this.blend.pos.copy(c.position);
@@ -352,7 +409,8 @@ export class Game {
     this.input.unlock();
     this.input.held.clear();
     this.ui.screen('map');
-    this.ui.openMap({ x: this.car.pos.x, z: this.car.pos.z, yaw: Math.atan2(this.car.fwd.x, this.car.fwd.z) }, this.intel());
+    const { pos, fwd } = this.me;
+    this.ui.openMap({ x: pos.x, z: pos.z, yaw: Math.atan2(fwd.x, fwd.z) }, this.intel());
   }
   resume() {
     if (this.mode !== 'pause' && this.mode !== 'map') return;
@@ -378,10 +436,11 @@ export class Game {
   private pending: (() => void) | null = null;
   /** 回到最近的路上，车头朝向尽量与当前一致 */
   recover(forced = false) {
+    if (this.street.on && this.pursuit.wanted.stars) { this.ui.toast('被追捕时，得自己找车'); return; }
     if (!forced && this.pursuit.wanted.stars && this.car.vel.length() > 4) { this.ui.toast('被追捕时，先停下来才能回到路上'); return; }
     this.cut(() => {
       const { net } = this.world;
-      const p = this.car.pos;
+      const p = this.me.pos.clone();
       let hit = null;
       for (const r of [40, 120, 300, 900]) if ((hit = net.nearest(p.x, p.z, r, r < 100 ? p.y : undefined))) break;
       if (!hit) return this.placeAt(this.spawns[this.spawn]);
@@ -455,8 +514,9 @@ export class Game {
     }
     const alpha = clamp(this.acc / STEP_DT, 0, 1);
     this.view.update(alpha, live ? dt : 0);
+    this.input.scene = !driving ? 'menu' : this.street.on ? 'foot' : 'car';
     if (this.mode === 'garage') this.garageCamera(dt);
-    else if (driving || busted) this.driveCamera(dt);
+    else if (this.street.on && (driving || busted)) { this.street.controls(dt, driving); this.street.camera(dt, alpha); this.blendCamera(dt); } else if (driving || busted) this.driveCamera(dt);
     const cam = this.rig.camera;
     if (live) {
       this.fx.update(dt, driving || busted ? [this.car, ...this.pursuit.units.filter((u) => u.dist < 90).map((u) => u.car)] : [], cam.position);
@@ -468,6 +528,7 @@ export class Game {
     this.others(dt, alpha, live);
     this.env.update(cam.position, this.time);
     this.sound(driving);
+    if (this.pursuit.known) this.pursuit.suspect = this.describe();
     if (driving || busted) this.hud(dt);
     if (draw) { this.renderer.render(this.scene, cam); this.fx.afterRender(); }
   }
@@ -479,14 +540,19 @@ export class Game {
     glows.begin();
     fleet.begin(cam.position, _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), live ? dt : 0);
     if (live) {
-      this.parked.update(dt, this.car.pos);
-      traffic.update(dt, this.car.pos, (p) => fleet.visible(p));
-      pursuit.update(dt, this.car);
+      const { pos } = this.me;
+      this.parked.update(dt, pos);
+      traffic.update(dt, pos, (p) => fleet.visible(p));
+      pursuit.update(dt, this.me);
     }
+    this.rides.update(alpha, live ? dt : 0, this.me.pos, (p) => fleet.visible(p));
+    if (this.view.model.rider) this.view.model.rider.visible = !this.street.on;
+    for (const r of [this.ride, ...this.rides.left]) r.view.flash(this.time, r.siren, glows);
     this.parked.draw(fleet);
     traffic.draw(fleet, alpha);
     for (const u of pursuit.units) fleet.add(u.pose(alpha));
     fleet.end();
+    if (this.mode !== 'garage' && this.mode !== 'loading') this.street.draw(live ? dt : 0, alpha, live);
     glows.end();
     this.blocks.update(pursuit.blocks);
   }
@@ -498,6 +564,7 @@ export class Game {
   }
 
   private controls(): DriveInput {
+    if (this.street.on) return PARKED;
     if (this.sinking > 0) return IDLE;
     if (this.override) return this.override;
     const i = this.input;
@@ -508,24 +575,27 @@ export class Game {
     const { car } = this;
     const { pursuit, traffic } = this;
     const input = driving ? this.controls() : IDLE;
-    if (driving) this.breakables.pre(car);
+    const { street, rides } = this;
+    if (driving && !street.on) this.breakables.pre(car);
     const chase = this.mode !== 'garage';
-    if (chase) pursuit.pre(car);
-    const units = pursuit.units.map((u) => u.car);
+    if (chase) { street.pre(); pursuit.pre(this.me, street.boxes); }
+    const units = [...pursuit.units.map((u) => u.car), ...rides.left.map((r) => r.car)];
     for (const u of pursuit.units) if (u.dist < 140) this.breakables.pre(u.car, false);
     const sirens = pursuit.units.filter((u) => u.siren).map((u) => u.car.pos);
-    if (chase && pursuit.wanted.state === 'chase' && car.vel.length() > 14) sirens.push(car.pos);
+    if (chase && !street.on && (this.ride.siren || (pursuit.wanted.state === 'chase' && car.vel.length() > 14))) sirens.push(car.pos);
     traffic.pre([car, ...units], sirens);
     car.pre(input);
+    rides.pre();
     this.physics.world.step();
     car.post();
+    rides.post();
     traffic.post();
-    if (chase) pursuit.post(car);
+    if (chase) { pursuit.post(this.me); street.step(driving); }
     if (this.mode === 'garage') return;
     for (const u of pursuit.units) if (u.dist < 110) this.fx.step(u.car);
     this.fx.step(car);
     this.scrape = Math.max(0, this.scrape - STEP_DT);
-    if (car.impact > 0.9) {
+    if (car.impact > 0.9 && !street.on) {
       const landing = car.impactDir.y > 0.8;
       const k = landing ? car.impact * 0.45 : car.impact;
       if (k > 1.1) {
@@ -544,6 +614,7 @@ export class Game {
 
   /** 落水与翻车 */
   private hazards() {
+    if (this.street.on) return;
     const { car } = this;
     const p = car.pos;
     const lake = ((p.x - PARK_LAKE.x) / PARK_LAKE.rx) ** 2 + ((p.z - PARK_LAKE.z) / PARK_LAKE.rz) ** 2 < 1 && p.y < 8.7 && p.y > 4;
@@ -555,11 +626,16 @@ export class Game {
     } else if (this.sinking > 0) {
       this.sinking += STEP_DT;
       car.body.setLinearDamping(2.4);
-      if (this.sinking > 1.5 && !this.busy) this.recover(true);
+      if (this.sinking > 1.3 && !this.busy) {
+        if (waterAt(p.x, p.z) === null) this.recover(true);
+        else { this.sinking = 0; this.street.swimOut(); this.ui.toast('车沉了，先游上岸', 2600); }
+        return;
+      }
     }
     if (car.up.y < 0.35 && car.vel.length() < 2.5) {
       this.stuck += STEP_DT;
-      if (this.stuck > 2.4 && !this.busy) { this.stuck = 0; this.recover(true); }
+      // 被追捕时翻了车，只能爬出来跑
+      if (this.pursuit.wanted.stars) { if (this.stuck > 0.7 && this.stuck - STEP_DT <= 0.7) this.ui.toast('车翻了，按 F 爬出来', 2600); } else if (this.stuck > 2.4 && !this.busy) { this.stuck = 0; this.recover(true); }
     } else this.stuck = 0;
   }
 
@@ -567,6 +643,10 @@ export class Game {
     const look = this.input.takeLook(dt);
     this.rig.look(look.x, look.y);
     this.rig.update(dt, this.car, this.view.model, this.view.pos, this.view.rot, this.input.lookBack);
+    this.blendCamera(dt);
+  }
+  /** 镜头切换时的过渡 */
+  private blendCamera(dt: number) {
     const b = this.blend;
     if (b.t < 1) {
       b.t = Math.min(1, b.t + dt / this.blendTime);
@@ -614,7 +694,8 @@ export class Game {
       _v.copy(u.car.pos).sub(cam.position);
       const distance = _v.length();
       _v.divideScalar(distance || 1);
-      const closing = (this.car.vel.x - u.car.vel.x) * _v.x + (this.car.vel.y - u.car.vel.y) * _v.y + (this.car.vel.z - u.car.vel.z) * _v.z;
+      const { vel } = this.me;
+      const closing = (vel.x - u.car.vel.x) * _v.x + (vel.y - u.car.vel.y) * _v.y + (vel.z - u.car.vel.z) * _v.z;
       const e = cam.matrixWorld.elements;
       return { distance, pan: _v.x * e[0] + _v.y * e[1] + _v.z * e[2], doppler: clamp(1 + closing / 343, 0.75, 1.3), phase: u.id * 0.37 };
     }).sort((a, b) => a.distance - b.distance).slice(0, 3);
@@ -635,26 +716,32 @@ export class Game {
     }
     this.slipLevel = damp(this.slipLevel, slip, 20, 1 / 60);
     this.offLevel = damp(this.offLevel, n ? off / n : 0, 10, 1 / 60);
-    this.audio.siren(active ? this.sirens() : [], this.rig.inside);
-    this.audio.update({ rpm: car.rpm, throttle: car.throttle, speed: car.vel.length(), slip: this.slipLevel, offroad: this.offLevel, inside: this.rig.inside, horn: active && this.input.horn, active: active && this.sinking < 0.3 });
+    const walk = this.street.on;
+    const inside = this.rig.inside && !walk;
+    const own = this.ride.siren && !walk ? [{ distance: 14, pan: 0, doppler: 1, phase: 0.3 }] : [];
+    this.audio.siren(active ? [...own, ...this.sirens()] : [], inside);
+    this.audio.update({ rpm: car.rpm, throttle: car.throttle, speed: walk ? 0 : car.vel.length(), slip: walk ? 0 : this.slipLevel, offroad: walk ? 0 : this.offLevel, inside, horn: active && !walk && !this.ride.view.model.beacon && this.input.horn, active: active && this.sinking < 0.3, engine: !walk });
   }
 
   private hud(dt: number) {
     const { car, ui } = this;
-    this.driven += car.vel.length() * dt;
+    const { pos, vel, fwd } = this.me;
+    const walk = this.street.on;
+    this.street.hud(dt);
+    if (!walk) this.driven += car.vel.length() * dt;
     if (this.driven > 260) ui.showKeys(false);
     const gear = car.reversing ? 'R' : car.kmh < 1 && car.throttle < 0.05 ? 'N' : String(car.gear);
     ui.drive(car.kmh, gear, car.rpm);
-    ui.mini.draw(car.pos.x, car.pos.z, Math.atan2(car.fwd.x, car.fwd.z), car.vel.length(), dt, this.intel());
+    ui.mini.draw(pos.x, pos.z, walk ? this.street.cam.yaw : Math.atan2(fwd.x, fwd.z), vel.length(), dt, this.intel(), walk);
     const w = this.pursuit.wanted;
-    ui.wanted(w.stars, w.state, w.hidden, w.inside);
+    ui.wanted(w.stars, w.state, w.hidden, w.inside, this.pursuit.known);
     ui.arrest(this.pursuit.arrest);
-    ui.tires(car.wheels.map((q) => q.flat));
+    ui.tires(walk ? [false, false, false, false] : car.wheels.map((q) => q.flat));
     this.whereTimer -= dt;
     if (this.whereTimer <= 0) {
       this.whereTimer = 0.3;
-      const hit = this.world.net.nearest(car.pos.x, car.pos.z, 26, car.pos.y);
-      const area = districtAt(car.pos.x, car.pos.z);
+      const hit = this.world.net.nearest(pos.x, pos.z, 26, pos.y);
+      const area = districtAt(pos.x, pos.z);
       ui.where(hit ? hit.road.name : '野地', area);
     }
   }

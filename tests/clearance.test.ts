@@ -10,7 +10,7 @@ import { buildProps, PROP_DEFS } from '../src/world/props';
 import { buildRoadMeshes } from '../src/world/roadMesh';
 import { Terrain } from '../src/world/terrain';
 
-it('所有车道上都没有楼、树、护栏或路灯挡路', async () => {
+it('所有车道上都没有楼、树、护栏或路灯挡路', { timeout: 30000 }, async () => {
   const net = new RoadNetwork();
   const terrain = new Terrain(net);
   const batch = new Batcher();

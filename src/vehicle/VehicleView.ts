@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import type { Glows } from '../fx/Glows';
 import { damp } from '../core/math';
 import { STEP_DT } from '../core/physics';
 import { createVehicleModel, type VehicleModel } from './models';
@@ -58,8 +59,22 @@ export class VehicleView {
       c.rpm.rotation.z = -A + Math.min(1, car.rpm) * A * 2;
     }
   }
+  /** 警灯：左右交替，各闪两下 */
+  flash(time: number, on: boolean, glows: Glows) {
+    const b = this.model.beacon;
+    if (!b) return;
+    const f = (time * 2.6) % 1;
+    b.lamps.forEach((l, k) => {
+      const lit = on && (k ? f >= 0.5 : f < 0.5) && f % 0.25 < 0.15;
+      if (k) l.material.color.setRGB(lit ? 0.1 : 0.01, lit ? 0.5 : 0.03, lit ? 4.2 : 0.22); else l.material.color.setRGB(lit ? 3.4 : 0.2, lit ? 0.1 : 0.01, lit ? 0.08 : 0.01);
+      if (!lit) return;
+      _g.copy(l.position).applyQuaternion(this.rot).add(this.pos);
+      if (k) glows.add(_g.x, _g.y + 0.05, _g.z, 1, 0.08, 0.26, 1.3); else glows.add(_g.x, _g.y + 0.05, _g.z, 1, 1.3, 0.1, 0.07);
+    });
+  }
   dispose() {
     this.model.root.removeFromParent();
     this.model.root.traverse((o) => { const m = o as unknown as { geometry?: { dispose(): void } }; m.geometry?.dispose(); });
   }
 }
+const _g = new Vector3();

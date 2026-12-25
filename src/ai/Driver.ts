@@ -64,7 +64,7 @@ function smooth(px: number[], pz: number[], passes: number, limit: number): [Flo
 }
 
 /** vx/vz：障碍物自己的速度，静止的可以不填 */
-export interface Obstacle { x: number; y: number; z: number; r: number; vx?: number; vz?: number }
+export interface Obstacle { x: number; y: number; z: number; r: number; vx?: number; vz?: number; /** 人：要慢到不伤人 */ live?: boolean }
 
 /** 把“去哪里、开多快”变成方向盘和油门 */
 export class Driver {
@@ -123,7 +123,7 @@ export class Driver {
       if (need <= 0) continue;
       const w = 1 - clamp01(f / range) * 0.7;
       dodge += (l > 0 ? -1 : 1) * (need + 0.4) * w;
-      if (need > 0.7) slow = Math.min(slow, Math.max(5, Math.max(0, away) + f * 1.5));
+      if (need > 0.7) slow = Math.min(slow, Math.max(o.live ? 1.5 : 5, Math.max(0, away) + f * 1.5));
     }
     this.dodge = clamp(dodge, -4, 4);
     this.slow = slow;

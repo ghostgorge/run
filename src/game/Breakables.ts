@@ -63,8 +63,10 @@ export class Breakables {
       if (v < (d.soft ? 0.8 : 3.5)) continue;
       this.release(p, car, v);
     }
-    if (main && --this.timer <= 0) { this.timer = 12; this.refreshBlockers(car); }
+    if (main) this.guard(car.pos, v);
   }
+  /** 走路或慢速开车时，给附近的立杆加上碰撞体 */
+  guard(pos: Vector3, speed: number) { if (--this.timer <= 0) { this.timer = 12; this.refreshBlockers(pos, speed); } }
 
   private release(p: Prop, car: VehiclePhysics, v: number) {
     const d = PROP_DEFS[p.type];
@@ -96,11 +98,11 @@ export class Breakables {
     }
   }
 
-  private refreshBlockers(car: VehiclePhysics) {
+  private refreshBlockers(at: Vector3, speed: number) {
     const w = this.physics.world;
     const want = new Set<Prop>();
-    if (car.vel.length() < 9) {
-      for (const p of this.near(car.pos.x, car.pos.z, 9)) if (!PROP_DEFS[p.type].soft && !this.loose.has(p) && Math.hypot(p.x - car.pos.x, p.z - car.pos.z) < 9) want.add(p);
+    if (speed < 9) {
+      for (const p of this.near(at.x, at.z, 9)) if (!PROP_DEFS[p.type].soft && !this.loose.has(p) && Math.hypot(p.x - at.x, p.z - at.z) < 9) want.add(p);
     }
     for (const [p, c] of this.blockers) if (!want.has(p)) { w.removeCollider(c, false); this.blockers.delete(p); }
     for (const p of want) {

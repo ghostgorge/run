@@ -1,8 +1,9 @@
 import {
-  BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector3,
+  BoxGeometry, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { Geo, rgb, type RGB } from '../core/geo';
 import { clamp01, lerp, smoothstep } from '../core/math';
+import { decalTexture } from './decals';
 import type { ShapeId, VehicleSpec } from './specs';
 
 /**
@@ -666,6 +667,8 @@ export interface VehicleModel {
   /** 驾驶员眼睛位置 */
   eye: Vector3;
   setColor(hex: number): void;
+  /** 警灯 */
+  beacon?: { lamps: Mesh<BoxGeometry, MeshBasicMaterial>[]; x: number; y: number; z: number };
 }
 
 const addParts = (to: Group, parts: Parts, m: CarMaterials) => {
@@ -717,9 +720,18 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
     }
   } else {
     const sh = SHAPES[spec.shape ?? spec.id]!;
-    const { parts, cab } = buildCar(spec, sh);
+    const { parts, cab, decal } = buildCar(spec, sh);
     addParts(body, parts, mats);
     addParts(cabin, cab, mats);
+    if (decal.idx.length) {
+      // 抢来的警车：贴花和警灯
+      cabin.add(new Mesh(decal.geometry(), new MeshStandardMaterial({ map: decalTexture(), transparent: true, alphaTest: 0.3, roughness: 0.5 })));
+      const y = sh.cab.roof + 0.1;
+      const z = (sh.cab.b + sh.cab.c) / 2 + 0.1;
+      const x = spec.width * 0.17;
+      const lamps = [1, -1].map((s) => { const m = new Mesh(new BoxGeometry(x * 1.72, 0.11, 0.26), new MeshBasicMaterial()); m.position.set(s * x, y, z); cabin.add(m); return m; });
+      model.beacon = { lamps, x, y, z };
+    }
     for (let i = 0; i < 4; i++) {
       const hub = new Group();
       const w = new Mesh(wg, wheelMat);

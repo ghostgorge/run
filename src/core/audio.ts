@@ -134,11 +134,12 @@ export class GameAudio {
     this.engine = { osc, mix, filter, gain, hiss, hissF };
   }
 
-  update(s: { rpm: number; throttle: number; speed: number; slip: number; offroad: number; inside: boolean; horn: boolean; active: boolean }) {
+  update(s: { rpm: number; throttle: number; speed: number; slip: number; offroad: number; inside: boolean; horn: boolean; active: boolean; /** 发动机是否运转 */ engine?: boolean }) {
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime;
     const set = (p: AudioParam, v: number, tc = 0.03) => p.setTargetAtTime(v, t, tc);
+    const run = s.engine === false ? 0 : 1;
     set(this.master.gain, s.active ? settings.volume * 0.85 : 0, 0.08);
     const e = this.engine;
     if (e && this.spec) {
@@ -147,7 +148,7 @@ export class GameAudio {
       const mul = [1, 0.5, 2, 0.25];
       e.osc.forEach((o, i) => set(o.frequency, f * mul[i], 0.02));
       set(e.filter.frequency, lerp(260, 900, s.rpm) + s.throttle * lerp(900, 4200, s.rpm) * lerp(0.5, 1.1, q.bright) * (s.inside ? 0.45 : 1), 0.04);
-      set(e.gain.gain, (0.1 + 0.1 * s.rpm + 0.15 * s.throttle) * (s.inside ? 0.8 : 1), 0.05);
+      set(e.gain.gain, run * (0.1 + 0.1 * s.rpm + 0.15 * s.throttle) * (s.inside ? 0.8 : 1), 0.05);
       set(e.hissF.frequency, 500 + 2600 * s.rpm);
       set(e.hiss.gain, 0.12 * s.throttle * s.rpm);
     }
@@ -231,6 +232,68 @@ export class GameAudio {
       o.stop(t + 0.55);
     });
   }
+  // ───────── 步行与交火 ─────────
+  private place(pan: number, gain: number) {
+    const c = this.ctx!;
+    const p = c.createStereoPanner();
+    p.pan.value = clamp(pan, -0.9, 0.9);
+    const g = c.createGain();
+    g.gain.value = gain;
+    p.connect(g).connect(this.master);
+    return p;
+  }
+  /** 枪声：near 为 1 是自己开的枪，越远越闷 */
+  shot(s: { crack: number; body: number; tail: number }, near: number, pan: number) {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    const out = this.place(pan, 0.95 * near ** 1.4);
+    const noise = (freq: number, q: number, gain: number, decay: number, type: BiquadFilterType) => {
+      const n = c.createBufferSource();
+      n.buffer = this.noise;
+      const f = c.createBiquadFilter();
+      f.type = type;
+      f.frequency.setValueAtTime(freq * (0.35 + 0.65 * near), t);
+      f.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.18), t + decay);
+      f.Q.value = q;
+      const g = c.createGain();
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + decay);
+      n.connect(f).connect(g).connect(out);
+      n.start(t, Math.random() * 1.5);
+      n.stop(t + decay);
+    };
+    noise(s.crack * 2.2, 0.4, 1.1 * near, 0.045, 'highpass');
+    noise(s.crack, 0.5, 1, s.tail, 'lowpass');
+    noise(420, 0.6, 0.22, s.tail * 3.4, 'bandpass');
+    const o = c.createOscillator();
+    o.frequency.setValueAtTime(s.body, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+    const g = c.createGain();
+    g.gain.setValueAtTime(1.1, t);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + 0.15);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.16);
+  }
+  impact(kind: 'wall' | 'metal' | 'body', near: number) {
+    if (!this.ctx || near <= 0.02) return;
+    if (kind === 'metal') { this.burst(2400 + Math.random() * 1600, 9, 0.4 * near, 0.13); this.burst(900, 1.5, 0.3 * near, 0.05); } else if (kind === 'wall') this.burst(1100 + Math.random() * 500, 1.2, 0.26 * near, 0.09);
+    else this.burst(420, 0.9, 0.5 * near, 0.09, 'lowpass');
+  }
+  /** 子弹擦身而过 */
+  whiz() { if (this.ctx) this.burst(3600 + Math.random() * 1500, 3.5, 0.24, 0.09); }
+  footstep(k: number) { if (this.ctx) { this.burst(240 + Math.random() * 120, 0.8, 0.05 + 0.13 * k, 0.07, 'lowpass'); this.burst(2100 + Math.random() * 900, 0.9, 0.018 + 0.03 * k, 0.045); } }
+  click() { if (this.ctx) this.burst(2900, 5, 0.2, 0.035); }
+  reload(start: boolean) {
+    const c = this.ctx;
+    if (!c) return;
+    this.burst(start ? 1500 : 2300, 4, 0.24, 0.05);
+    setTimeout(() => { if (this.ctx) this.burst(start ? 900 : 3000, 5, 0.22, 0.05); }, 90);
+  }
+  door() { if (this.ctx) { this.thump(150, 60, 0.32, 0.1); this.burst(700, 1.4, 0.22, 0.07); } }
+  thud(k: number) { if (this.ctx && k > 0.02) { this.thump(120, 45, 0.7 * k, 0.16); this.burst(380, 0.8, 0.4 * k, 0.12, 'lowpass'); } }
+  hurt(n: number) { if (this.ctx) { this.thump(95, 40, Math.min(0.9, 0.35 + n / 40), 0.2); this.burst(300, 0.7, 0.4, 0.12, 'lowpass'); } }
   splash() {
     if (!this.ctx) return;
     this.burst(700, 0.4, 0.9, 1.1, 'lowpass');

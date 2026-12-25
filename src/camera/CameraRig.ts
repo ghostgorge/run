@@ -37,6 +37,8 @@ export class CameraRig {
   constructor(private readonly physics: Physics) {}
 
   get inside() { return this.view === 'inside'; }
+  /** 镜头的水平朝向 */
+  get heading() { this.camera.getWorldDirection(_a); return Math.atan2(_a.x, _a.z); }
   cycle() {
     const i = VIEWS.findIndex((v) => v.id === this.view);
     this.setView(VIEWS[(i + 1) % VIEWS.length].id);

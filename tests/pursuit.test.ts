@@ -118,9 +118,13 @@ describe('追捕', () => {
     c.run(12, IDLE, () => c.pursuit.units.some((u) => u.dist < 30));
     const u = c.pursuit.units.sort((a, b) => a.dist - b.dist)[0];
     const heat = c.pursuit.wanted.heat;
+    // 都摆在路中间，免得隔着花坛撞
+    const at = c.player.pos.clone();
+    const dir = c.player.fwd.clone().setY(0).normalize();
+    const yaw = Math.atan2(dir.x, dir.z);
     for (let k = 0; k < 6 && u.role !== 'dead'; k++) {
-      u.car.place(u.car.pos.x, u.car.pos.y + 0.1, u.car.pos.z, 0);
-      c.player.place(u.car.pos.x - 9, u.car.pos.y + 0.1, u.car.pos.z, Math.PI / 2);
+      u.car.place(at.x + dir.x * 9, at.y + 0.1, at.z + dir.z * 9, yaw + Math.PI / 2);
+      c.player.place(at.x, at.y + 0.1, at.z, yaw);
       c.player.launch(26);
       c.run(0.9, GAS);
     }

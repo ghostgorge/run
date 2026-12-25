@@ -1,7 +1,8 @@
 import {
-  BoxGeometry, CanvasTexture, Color, DynamicDrawUsage, Euler, Frustum, Group, InstancedMesh, type Material, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Sphere, SRGBColorSpace, Vector3,
+  BoxGeometry, Color, DynamicDrawUsage, Euler, Frustum, Group, InstancedMesh, type Material, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Sphere, Vector3,
 } from 'three';
 import type { Glows } from '../fx/Glows';
+import { decalTexture } from '../vehicle/decals';
 import { fleetGeometry } from '../vehicle/models';
 import { type VariantId, VARIANTS } from '../vehicle/variants';
 
@@ -34,23 +35,6 @@ const BLUE = new Color(0.1, 0.5, 4.2);
 const OFF_R = new Color(0.2, 0.01, 0.01);
 const OFF_B = new Color(0.01, 0.03, 0.22);
 const BEACONS = 48;
-
-function decalTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const g = c.getContext('2d')!;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = '900 104px "PingFang SC","Microsoft YaHei","Noto Sans SC","WenQuanYi Zen Hei",sans-serif';
-  const put = (s: string, x: number, y: number, color: string) => { g.fillStyle = color; g.fillText(s, x, y, 236); };
-  put('警察', 128, 68, '#1746a2'); put('特警', 384, 68, '#ffffff');
-  put('警察', 128, 196, '#ffffff'); put('特警', 384, 196, '#16202a');
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
 
 /** 路上所有“别人的车”：停放、车流、警车。同车型合成一批绘制 */
 export class Fleet {

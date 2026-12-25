@@ -11,6 +11,7 @@ const WORLD = 1;
 const VEHICLE = 2;
 const DEBRIS = 4;
 const PROP = 8;
+const PERSON = 16;
 export const GROUPS = {
   world: (WORLD << 16) | 0xffff,
   vehicle: (VEHICLE << 16) | (WORLD | VEHICLE | PROP),
@@ -20,6 +21,12 @@ export const GROUPS = {
   debris: (DEBRIS << 16) | WORLD,
   /** 车轮与镜头射线只看静态世界 */
   ray: (0xffff << 16) | WORLD,
+  /** 人的胶囊不参与碰撞求解（免得把车顶停），移动全靠查询 */
+  person: PERSON << 16,
+  /** 走路会被墙、车和立杆挡住 */
+  walk: (0xffff << 16) | (WORLD | VEHICLE | PROP),
+  /** 子弹 */
+  shot: (0xffff << 16) | (WORLD | VEHICLE | PROP | DEBRIS),
 };
 
 export const STEP_DT = 1 / 60;
@@ -77,11 +84,33 @@ export class Physics {
     );
     this.add(d, 'hard', 0.3);
   }
+  private legs: RAPIER.KinematicCharacterController | null = null;
+  /** 所有步行者共用的水平移动求解器：沿墙滑动 */
+  get walker() {
+    if (!this.legs) {
+      this.legs = this.world.createCharacterController(0.02);
+      this.legs.setApplyImpulsesToDynamicBodies(false);
+    }
+    return this.legs;
+  }
+  private readonly line = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  /** 两点之间第一个挡住的距离；没有返回 null */
+  between(ax: number, ay: number, az: number, bx: number, by: number, bz: number, groups: number = GROUPS.ray, skip?: InstanceType<typeof RAPIER.RigidBody>) {
+    const dx = bx - ax; const dy = by - ay; const dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 0.05) return null;
+    this.line.origin = { x: ax, y: ay, z: az };
+    this.line.dir = { x: dx / d, y: dy / d, z: dz / d };
+    const h = this.world.castRay(this.line, d, true, undefined, groups, undefined, skip);
+    return h ? h.timeOfImpact : null;
+  }
   surface(handle: number): Surface { return this.surfaces.get(handle) ?? 'hard'; }
 
   /** 向下找地面高度 */
-  groundY(x: number, y: number, z: number) {
-    const hit = this.world.castRay(new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), 400, true, undefined, GROUPS.ray);
+  groundY(x: number, y: number, z: number): number | null {
+    const hit = this.world.castRay(new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), 400, true, undefined, GROUPS.ray)
+      // 正好落在地形网格线上时射线会漏掉，挪一点再试
+      ?? this.world.castRay(new RAPIER.Ray({ x: x + 0.004, y, z: z + 0.006 }, { x: 0, y: -1, z: 0 }), 400, true, undefined, GROUPS.ray);
     return hit ? y - hit.timeOfImpact : null;
   }
 }

@@ -223,6 +223,15 @@ export class Effects {
     const p = at.clone();
     for (let i = 0; i < n; i++) { p.set(at.x + rnd(-0.3, 0.3), at.y + rnd(-0.2, 0.3), at.z + rnd(-0.3, 0.3)); this.chip(p, v, ...color); }
   }
+  /** 子弹打在墙上、地上：一小团灰和碎屑 */
+  chips(at: Vector3, n: Vector3) {
+    for (let i = 0; i < 2; i++) this.puffs.add({ x: at.x + n.x * 0.05, y: at.y + n.y * 0.05, z: at.z + n.z * 0.05, vx: n.x * rnd(0.5, 1.6) + rnd(-0.4, 0.4), vy: n.y * rnd(0.5, 1.4) + rnd(0, 0.7), vz: n.z * rnd(0.5, 1.6) + rnd(-0.4, 0.4), age: 0, life: rnd(0.35, 0.8), s0: 0.05, s1: rnd(0.25, 0.5), a: 0.5, r: 0.6, g: 0.57, b: 0.52, rot: rnd(0, 6), grav: 0.6, stretch: 0 });
+    for (let i = 0; i < 4; i++) this.puffs.add({ x: at.x, y: at.y, z: at.z, vx: n.x * rnd(1, 4) + rnd(-1.4, 1.4), vy: n.y * rnd(1, 4) + rnd(0, 2.5), vz: n.z * rnd(1, 4) + rnd(-1.4, 1.4), age: 0, life: rnd(0.2, 0.5), s0: 0.028, s1: 0.02, a: 1.4, r: 0.4, g: 0.37, b: 0.33, rot: rnd(0, 6), grav: 12, stretch: 0 });
+  }
+  /** 打中衣服扬起的一点灰 */
+  puff(at: Vector3, k: number) {
+    for (let i = 0; i < 4; i++) this.puffs.add({ x: at.x, y: at.y, z: at.z, vx: rnd(-0.8, 0.8), vy: rnd(0, 1), vz: rnd(-0.8, 0.8), age: 0, life: rnd(0.25, 0.5), s0: 0.05, s1: rnd(0.2, 0.36), a: k, r: 0.74, g: 0.72, b: 0.68, rot: rnd(0, 6), grav: 0.4, stretch: 0 });
+  }
   splash(at: Vector3, speed: number) {
     for (let i = 0; i < 46; i++) {
       const a = rnd(0, Math.PI * 2);

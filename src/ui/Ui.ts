@@ -33,13 +33,18 @@ function star() {
 }
 const clock = (t: number) => `${Math.floor(t / 60)} 分 ${String(Math.floor(t % 60)).padStart(2, '0')} 秒`;
 const START_HINT = ['自由驾驶，不惹事就没人管', '两辆巡逻车跟着你', '三辆巡逻车，前方有检查站', '追击车加入，路上有地刺', '特警封路，会主动撞你', '全城封锁，装甲车出动'];
-export interface ChaseStats { time: number; top: number; distance: number; wrecked: number }
+export interface ChaseStats { time: number; top: number; distance: number; wrecked: number; downed: number }
 export type Pursued = 'clean' | 'chase' | 'search';
 
-const KEY_HELP: [string[], string][] = [
-  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭'], [['L'], '车灯'], [['鼠标'], '环顾四周'], [['Esc'], '暂停'],
+type Help = [string[], string][];
+const KEY_HELP: Help = [
+  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['L'], '车灯'],
 ];
-const PAD_HELP = '手柄：RT 油门，LT 刹车，左摇杆转向，A 手刹，Y 视角，X 回到路上。';
+const FOOT_HELP: Help = [
+  [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '推开'], [['V'], '换肩、拉远'],
+];
+const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，Y 下车，B 视角，X 回到路上。';
+const PAD_FOOT = '步行：LT 瞄准，RT 开火，按下左摇杆冲刺，A 跳，B 蹲，X 换弹，Y 上车，LB 掩体，RB 换枪，方向键上推开。';
 const kbd = (k: string) => h('kbd', {}, k);
 const pct = (v: number) => `${((v + WORLD_HALF) / (WORLD_HALF * 2)) * 100}%`;
 
@@ -69,16 +74,27 @@ export class Ui {
     speed: h('div', { class: 'speed' }, '0'), gear: h('span', { class: 'gear' }, 'N'), rpm: h('i'), rpmBox: h('div', { class: 'rpm' }), road: h('b'), area: h('span'), street: h('div', { class: 'street' }), keys: h('div', { class: 'keys' }), fps: h('div', { class: 'fps' }),
     stars: [] as HTMLElement[], wanted: h('div', { class: 'wanted', role: 'status', hidden: true }), state: h('span', { class: 'state' }), hide: h('i'), hideBox: h('div', { class: 'hide' }),
     radio: h('div', { class: 'radio' }), alert: h('div', { class: 'alert', role: 'status' }), arrest: h('div', { class: 'arrest', hidden: true }), arrestBar: h('i'), tires: h('div', { class: 'tires', hidden: true }), radar: h('div', { class: 'radar' }),
-    banner: h('div', { class: 'banner', role: 'status' }),
+    banner: h('div', { class: 'banner', role: 'status' }), dash: h('div', { class: 'dash' }),
+    hp: h('i'), hpBox: h('div', { class: 'hp' }), gun: h('div', { class: 'gun', hidden: true }), gunName: h('span'), mag: h('b'), spare: h('span', { class: 'spare' }),
+    cross: h('div', { class: 'cross', hidden: true }), mark: h('div', { class: 'mark' }), pain: h('div', { class: 'pain' }), wedge: h('div', { class: 'wedge' }),
+    prompt: h('div', { class: 'prompt', role: 'status', hidden: true }), eye: h('div', { class: 'eye', hidden: true }), eyeText: h('span'), eyeBar: h('i'),
+    footKeys: h('div', { class: 'keys off' }), arrestText: h('b'),
   };
   private over!: HTMLElement;
   private readonly overBody = h('dl');
+  private readonly overTitle = h('h2');
   private radioTimer = 0;
   private alertTimer = 0;
   private bannerTimer = 0;
   private wantedKey = '';
   private lastStreet = '';
   private streetTimer = 0;
+  private footTimer = 0;
+  private promptKey = '';
+  private gunKey = '';
+  private eyeKey = '';
+  private walking = false;
+  private taught = false;
 
   constructor(private readonly on: UiEvents) {
     this.loading = h('div', { class: 'loading' }, h('div', { class: 'logo' }, 'RUN'), h('div', { class: 'bar' }, this.bar), this.label);
@@ -175,20 +191,27 @@ export class Ui {
     const { d } = this;
     this.mini = new MiniMap(this.base);
     d.rpmBox.append(d.rpm);
-    for (const [k, t] of KEY_HELP.slice(0, 7)) d.keys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t));
-    d.radar.append(this.mini.canvas, h('div', { class: 'where' }, d.road, d.area));
+    for (const [k, t] of KEY_HELP.slice(0, 8)) d.keys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t));
+    for (const [k, t] of FOOT_HELP.slice(0, 10)) d.footKeys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t));
+    d.hpBox.append(d.hp);
+    d.radar.append(this.mini.canvas, d.hpBox, h('div', { class: 'where' }, d.road, d.area));
     const row = h('div', { class: 'row' });
     for (let i = 0; i < 5; i++) { const s = h('span'); s.append(star()); d.stars.push(s); row.append(s); }
     d.hideBox.append(d.hide);
-    d.wanted.append(row, d.state, d.hideBox);
-    d.arrest.append(h('b', {}, '被围住了，快冲出去'), h('div', {}, d.arrestBar));
+    d.eye.append(d.eyeText, h('div', {}, d.eyeBar));
+    d.wanted.append(row, d.state, d.hideBox, d.eye);
+    d.arrest.append(d.arrestText, h('div', {}, d.arrestBar));
+    d.gun.append(d.gunName, h('div', {}, d.mag, d.spare));
+    for (let i = 0; i < 4; i++) d.cross.append(h('i'));
+    d.cross.append(h('u'));
+    d.dash.append(d.tires, d.speed, h('div', { class: 'row' }, d.rpmBox, d.gear, h('span', { class: 'unit' }, 'km/h')));
     for (const c of ['fl', 'fr', 'rl', 'rr']) d.tires.append(h('i', { class: c }));
     d.tires.append(h('span', {}, '爆胎'));
     this.hud = h('div', { class: 'hud', hidden: true },
       d.radar,
       d.street, d.wanted, d.radio, d.alert, d.arrest, d.banner,
-      h('div', { class: 'dash' }, d.tires, d.speed, h('div', { class: 'row' }, d.rpmBox, d.gear, h('span', { class: 'unit' }, 'km/h'))),
-      d.keys, d.fps);
+      d.dash, d.gun, d.cross, d.mark, d.prompt, d.keys, d.footKeys, d.fps);
+    this.hud.prepend(d.pain, d.wedge);
     show(d.fps, settings.fps);
   }
   drive(kmh: number, gear: string, rpm: number) {
@@ -211,21 +234,21 @@ export class Ui {
     }
   }
   // ───────── 警情 ─────────
-  wanted(stars: number, state: Pursued, hidden: number, inside: boolean) {
+  wanted(stars: number, state: Pursued, hidden: number, inside: boolean, known = true) {
     const { d } = this;
     d.hide.style.transform = `scaleX(${hidden.toFixed(3)})`;
-    const key = `${stars}|${state}|${inside}`;
+    const key = `${stars}|${state}|${inside}|${known}`;
     if (key === this.wantedKey) return;
     this.wantedKey = key;
     show(d.wanted, stars > 0);
     d.wanted.classList.toggle('search', state === 'search');
     d.radar.classList.toggle('hot', state === 'chase' && stars > 0);
     d.stars.forEach((e, i) => e.classList.toggle('on', i < stars));
-    d.state.textContent = state === 'search' ? (inside ? '警察在找你，离开红圈更快脱身' : '已出搜索圈，别被看见') : '警察盯上你了';
+    d.state.textContent = state === 'search' ? (!known ? '警察认不出你现在的样子' : inside ? '警察在找你，离开红圈更快脱身' : '已出搜索圈，别被看见') : '警察盯上你了';
     show(d.hideBox, state === 'search');
   }
   starPop() { const { wanted } = this.d; wanted.classList.remove('pop'); void wanted.offsetWidth; wanted.classList.add('pop'); }
-  arrest(v: number) { show(this.d.arrest, v > 0.04); this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`; }
+  arrest(v: number) { show(this.d.arrest, v > 0.04); this.d.arrestText.textContent = this.walking ? '被抓住了，按 E 推开' : '被围住了，快冲出去'; this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`; }
   tires(flat: boolean[]) { const { tires } = this.d; show(tires, flat.some(Boolean)); flat.forEach((f, i) => tires.children[i].classList.toggle('flat', f)); }
   radio(text: string) {
     const { radio } = this.d;
@@ -249,20 +272,90 @@ export class Ui {
     this.bannerTimer = window.setTimeout(() => banner.classList.remove('on'), 5000);
   }
   /** 新开一局时清掉旧的提示 */
-  hush() { for (const e of [this.d.radio, this.d.alert, this.d.banner, this.toastEl]) e.classList.remove('on'); this.arrest(0); this.tires([false, false, false, false]); }
+  hush() { for (const e of [this.d.radio, this.d.alert, this.d.banner, this.toastEl]) e.classList.remove('on'); this.arrest(0); this.tires([false, false, false, false]); this.prompt(null); this.stealth(null, ''); this.aim(false, 0, false); this.d.pain.classList.remove('on', 'low'); this.d.wedge.classList.remove('on'); }
+
+  // ───────── 步行 ─────────
+  onFoot(on: boolean) {
+    this.walking = on;
+    show(this.d.dash, !on);
+    show(this.d.gun, on);
+    if (!on) { this.aim(false, 0, false); this.prompt(null); }
+    clearTimeout(this.footTimer);
+    if (on) this.d.keys.classList.add('off');
+    // 头一回下车，把按键列出来
+    this.d.footKeys.classList.toggle('off', !on || this.taught);
+    if (on && !this.taught) this.footTimer = window.setTimeout(() => { this.taught = true; this.d.footKeys.classList.add('off'); }, 14000);
+  }
+  health(hp: number) {
+    const { d } = this;
+    d.hp.style.transform = `scaleX(${(hp / 100).toFixed(3)})`;
+    d.hpBox.classList.toggle('low', hp < 35);
+    d.pain.classList.toggle('low', hp < 35);
+  }
+  gun(name: string, mag: number, spare: number, reloading: boolean) {
+    const key = `${name}|${mag}|${spare}|${reloading}`;
+    if (key === this.gunKey) return;
+    this.gunKey = key;
+    const { d } = this;
+    d.gunName.textContent = reloading ? '换弹中' : name;
+    d.mag.textContent = String(mag);
+    d.spare.textContent = `/ ${spare}`;
+    d.gun.classList.toggle('dry', mag === 0);
+  }
+  /** 准星：spread 为散布角，hot 表示指着敌人 */
+  aim(on: boolean, spread: number, hot: boolean) {
+    const { cross } = this.d;
+    show(cross, on);
+    if (!on) return;
+    cross.style.setProperty('--gap', `${(5 + spread * 620).toFixed(1)}px`);
+    cross.classList.toggle('hot', hot);
+  }
+  hit(down: boolean) { const { mark } = this.d; mark.classList.remove('on', 'down'); void mark.offsetWidth; mark.classList.add('on'); mark.classList.toggle('down', down); }
+  /** 受伤：屏幕边缘发红，指出子弹从哪来 */
+  hurt(n: number, from: number | null) {
+    const { pain, wedge } = this.d;
+    pain.style.setProperty('--k', String(Math.min(1, 0.35 + n / 40)));
+    pain.classList.remove('on');
+    void pain.offsetWidth;
+    pain.classList.add('on');
+    if (from === null) return;
+    wedge.style.setProperty('--turn', `${(-from).toFixed(2)}rad`);
+    wedge.classList.remove('on');
+    void wedge.offsetWidth;
+    wedge.classList.add('on');
+  }
+  prompt(key: string | null, text = '') {
+    const k = key ? key + text : '';
+    if (k === this.promptKey) return;
+    this.promptKey = k;
+    show(this.d.prompt, !!key);
+    if (key) this.d.prompt.replaceChildren(kbd(key), text);
+  }
+  /** 潜行：notice 为警察的起疑程度，null 表示不需要显示 */
+  stealth(notice: number | null, how: string) {
+    const { d } = this;
+    if (notice !== null) d.eyeBar.style.transform = `scaleX(${notice.toFixed(3)})`;
+    const text = notice === null ? '' : notice > 0.12 ? '有警察起疑，快躲开' : how;
+    if (text === this.eyeKey) return;
+    this.eyeKey = text;
+    show(d.eye, !!text);
+    d.eye.classList.toggle('hot', (notice ?? 0) > 0.12);
+    d.eyeText.textContent = text;
+  }
   static summary(s: ChaseStats) { return `逃了 ${clock(s.time)}，${(s.distance / 1000).toFixed(1)} 公里，最高 ${s.top} 星`; }
   private buildOver() {
     const { on } = this;
-    this.over = h('div', { class: 'sheet over', hidden: true, role: 'dialog', 'aria-label': '被捕' }, h('div', { class: 'result' },
-      h('h2', {}, '被捕'), this.overBody,
+    this.over = h('div', { class: 'sheet over', hidden: true, role: 'dialog', 'aria-label': '这一局结束' }, h('div', { class: 'result' },
+      this.overTitle, this.overBody,
       h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => on.retry() }, '再来一次', kbd('Enter')), h('button', { onclick: () => on.garage() }, '换车、换地点'))));
   }
-  busted(s: ChaseStats) {
-    const rows: [string, string][] = [['逃了多久', clock(s.time)], ['跑了多远', `${(s.distance / 1000).toFixed(1)} 公里`], ['最高星级', `${s.top} 星`], ['报废警车', `${s.wrecked} 辆`]];
+  busted(s: ChaseStats, caught = true) {
+    this.overTitle.textContent = caught ? '被捕' : '倒下了';
+    const rows: [string, string][] = [['逃了多久', clock(s.time)], ['跑了多远', `${(s.distance / 1000).toFixed(1)} 公里`], ['最高星级', `${s.top} 星`], ['报废警车', `${s.wrecked} 辆`], ['放倒警察', `${s.downed} 人`]];
     this.overBody.replaceChildren(...rows.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)]));
   }
 
-  showKeys(on: boolean) { this.d.keys.classList.toggle('off', !on); }
+  showKeys(on: boolean) { this.d.keys.classList.toggle('off', !on || this.walking); }
   fps(text: string) { this.d.fps.textContent = text; }
   toast(text: string, ms = 1600) {
     this.toastEl.textContent = text;
@@ -296,8 +389,8 @@ export class Ui {
       } }, t));
     }
     const row = (id: string, t: string, ctl: HTMLElement, note?: string) => [h('label', { for: id }, t, note ? h('small', {}, note) : null), ctl];
-    const keys = h('dl');
-    for (const [k, t] of KEY_HELP) keys.append(h('dt', {}, ...k.map(kbd)), h('dd', {}, t));
+    const keys = (list: Help) => { const e = h('dl'); for (const [k, t] of list) e.append(h('dt', {}, ...k.map(kbd)), h('dd', {}, t)); return e; };
+    const pad = (t: string) => h('p', { class: 'pad' }, t);
     this.pause = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': '暂停' }, h('div', { class: 'pause panel' },
       h('div', { class: 'acts' }, h('h2', {}, '暂停'), act('继续', on.resume, 'main'), act('回到路上', on.reset), act('换车、换地点', on.garage)),
       h('div', {}, h('h3', {}, '设置'), h('div', { class: 'set' },
@@ -308,7 +401,8 @@ export class Ui {
         ...row('s-inv', '上下反转', check('s-inv', () => settings.invertY, (v) => { settings.invertY = v; })),
         ...row('s-shake', '镜头震动', check('s-shake', () => settings.shake, (v) => { settings.shake = v; })),
         ...row('s-fps', '显示帧率', check('s-fps', () => settings.fps, (v) => { settings.fps = v; show(this.d.fps, v); })))),
-      h('div', {}, h('h3', {}, '操作'), keys, h('p', { style: { color: 'var(--dim)', 'font-size': '13.5px', margin: '16px 0 0' } }, PAD_HELP))));
+      h('div', {}, h('h3', {}, '开车'), keys(KEY_HELP), pad(PAD_HELP)),
+      h('div', {}, h('h3', {}, '步行'), keys(FOOT_HELP), pad(PAD_FOOT))));
   }
 
   // ───────── 地图 ─────────

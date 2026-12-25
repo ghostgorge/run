@@ -6,8 +6,8 @@ import { clamp, clamp01 } from '../core/math';
  *  - 被看见时处于“追捕”，丢失视线后转为“搜索”，搜索圈以最后目击点为中心
  *  - 搜索期间倒计时走完即消星；离开搜索圈倒计时更快
  */
-export type Crime = 'speeding' | 'property' | 'hitCar' | 'hitPolice' | 'wreckPolice' | 'runBlock' | 'evading';
-export const HEAT: Record<Crime, number> = { speeding: 0.5, property: 0.08, hitCar: 0.3, hitPolice: 0.42, wreckPolice: 0.75, runBlock: 0.6, evading: 0 };
+export type Crime = 'speeding' | 'property' | 'hitCar' | 'hitPolice' | 'wreckPolice' | 'runBlock' | 'evading' | 'theft' | 'carjack' | 'stealPolice' | 'shoot' | 'hurtPolice' | 'downPolice' | 'runOver' | 'shove';
+export const HEAT: Record<Crime, number> = { speeding: 0.5, property: 0.08, hitCar: 0.3, hitPolice: 0.42, wreckPolice: 0.75, runBlock: 0.6, evading: 0, theft: 0.3, carjack: 0.6, stealPolice: 0.8, shoot: 0.32, hurtPolice: 0.12, downPolice: 0.4, runOver: 0.5, shove: 0.25 };
 /** 没人看见时，按这个比例算作群众报警 */
 const REPORT = 0.45;
 export const SEARCH_RADIUS = [0, 130, 170, 220, 270, 330];
@@ -35,7 +35,7 @@ export class Wanted {
   private unseen = 0;
   private grace = 0;
   /** 本次追捕的统计 */
-  readonly stats = { time: 0, top: 0, distance: 0, wrecked: 0 };
+  readonly stats = { time: 0, top: 0, distance: 0, wrecked: 0, downed: 0 };
 
   onStars: (now: number, before: number) => void = () => undefined;
   onLost: () => void = () => undefined;
@@ -49,7 +49,7 @@ export class Wanted {
     const before = this.stars;
     const now = clamp(n, 0, 5);
     if (now === before) return;
-    if (!before) Object.assign(this.stats, { time: 0, top: 0, distance: 0, wrecked: 0 });
+    if (!before) Object.assign(this.stats, { time: 0, top: 0, distance: 0, wrecked: 0, downed: 0 });
     this.stars = now;
     this.stats.top = Math.max(this.stats.top, now);
     this.onStars(now, before);

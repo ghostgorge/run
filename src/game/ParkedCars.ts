@@ -15,14 +15,16 @@ const MIX: VariantId[] = ['sedan', 'sedan', 'sedan', 'sedan', 'suv', 'suv', 'pic
 export class ParkedCars {
   readonly cars: Parked[] = [];
   private timer = 0;
+  /** 被开走的车：玩家离开后在原位补一辆 */
+  private readonly gone: Parked[] = [];
 
-  constructor(physics: Physics, spots: ParkedSpot[]) {
+  constructor(private readonly physics: Physics, spots: ParkedSpot[]) {
     const r = makeRng(77);
     for (const s of spots) {
       const variant = pick(r, MIX);
       const spec = VARIANTS[variant];
       this.cars.push({
-        variant, spec, body: carBody(physics, spec, s), color: new Color(pick(r, spec.colors)), home: s, moved: false,
+        variant, spec, body: carBody(this.physics, spec, s), color: new Color(pick(r, spec.colors)), home: s, moved: false,
         pos: new Vector3(s.x, s.y, s.z), rot: new Quaternion().copy(yawQuat(s.yaw) as Quaternion),
       });
     }
@@ -42,10 +44,23 @@ export class ParkedCars {
     }
     if (this.timer > 0) return;
     this.timer = 0.4;
+    for (const c of [...this.gone]) {
+      if (Math.hypot(c.home.x - near.x, c.home.z - near.z) < 280) continue;
+      this.gone.splice(this.gone.indexOf(c), 1);
+      c.body = carBody(this.physics, c.spec, c.home);
+      this.cars.push(c);
+      this.home(c);
+    }
     // 玩家走远后回到原位
     for (const c of this.cars) {
       if (c.pos.distanceToSquared(near) > 260 ** 2 && Math.hypot(c.pos.x - c.home.x, c.pos.z - c.home.z) > 0.6 && Math.hypot(c.home.x - near.x, c.home.z - near.z) > 260) this.home(c);
     }
+  }
+  /** 被玩家开走 */
+  take(c: Parked) {
+    this.physics.world.removeRigidBody(c.body);
+    this.cars.splice(this.cars.indexOf(c), 1);
+    this.gone.push(c);
   }
   draw(fleet: Fleet) { for (const c of this.cars) fleet.add(c); }
 

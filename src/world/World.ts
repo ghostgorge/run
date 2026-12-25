@@ -24,6 +24,7 @@ export class World {
   colliders!: WorldColliders;
   props: Prop[] = [];
   parked: ParkedSpot[] = [];
+  bushes: { x: number; z: number; r: number }[] = [];
   /** 地表总图，小地图直接复用 */
   groundCanvas!: HTMLCanvasElement;
   feet!: ReturnType<typeof buildBuildings>['feet'];
@@ -57,6 +58,7 @@ export class World {
     this.propsOut = p;
     this.props = p.props;
     this.parked = p.parked;
+    this.bushes = p.bushes;
     progress(0.76, '整理场景');
     await pause();
     this.group.add(this.terrainMesh(mats.ground));

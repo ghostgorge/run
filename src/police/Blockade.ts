@@ -23,8 +23,8 @@ export class Blockade {
   age = 0;
   /** 已经提示过玩家 */
   warned = false;
-  private readonly tx: number;
-  private readonly tz: number;
+  readonly tx: number;
+  readonly tz: number;
 
   constructor(private readonly physics: Physics, readonly plan: BlockPlan) {
     const c = plan.center;

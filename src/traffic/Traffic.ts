@@ -199,6 +199,14 @@ const box = (l: Link, i: number) => ({ x: l.x[i], z: l.z[i], yaw: l.yaw[i], hw: 
 
   private move(c: TrafficCar, on: Map<number, TrafficCar[]>) {
     const dt = STEP_DT;
+    if (c.stop) {
+      c.stop = Math.max(0, c.stop - dt);
+      c.v = Math.max(0, c.v - 14 * dt);
+      c.s = Math.min(c.link.length, c.s + c.v * dt);
+      c.brake = true;
+      this.pose(c);
+      return;
+    }
     const g = this.graph;
     const half = c.spec.length / 2;
     let gap = c.block;
@@ -316,6 +324,7 @@ const box = (l: Link, i: number) => ({ x: l.x[i], z: l.z[i], yaw: l.yaw[i], hw: 
     for (const m of movers) for (const k of [-0.32, 0.32]) add(m.pos.x + m.fwd.x * m.spec.length * k, m.pos.y, m.pos.z + m.fwd.z * m.spec.length * k, m.spec.width / 2);
     for (const o of this.cars) if (o.mode === 'free') add(o.nowPos.x, o.nowPos.y, o.nowPos.z, o.spec.width * 0.75);
     for (const o of this.obstacles) add(o.x, o.y, o.z, o.r);
+    for (const o of this.people) add(o.pos.x, o.pos.y, o.pos.z, 0.35);
     if (hits.length) {
       let l = c.link;
       let s = c.s + 2;
@@ -345,6 +354,8 @@ const box = (l: Link, i: number) => ({ x: l.x[i], z: l.z[i], yaw: l.yaw[i], hw: 
   }
   /** 路障等静态障碍 */
   obstacles: { x: number; y: number; z: number; r: number }[] = [];
+  /** 路上的行人，车会停下来让 */
+  people: readonly { pos: Vector3 }[] = [];
 
   // ───────── 碰撞切换 ─────────
   private box(c: TrafficCar): Box2 { return { x: c.nowPos.x, z: c.nowPos.z, yaw: yawOf(c.nowRot), hw: c.spec.width / 2, hl: c.spec.length / 2 }; }
@@ -441,7 +452,7 @@ const box = (l: Link, i: number) => ({ x: l.x[i], z: l.z[i], yaw: l.yaw[i], hw: 
     }
   }
 }
-export interface TrafficCar { want?: number; fromLane?: number }
+export interface TrafficCar { want?: number; fromLane?: number; /** 被人拦住，剩余秒数 */ stop?: number }
 
 const _f = new Vector3();
 export function yawOf(q: Quaternion) { _f.set(0, 0, 1).applyQuaternion(q); return Math.atan2(_f.x, _f.z); }

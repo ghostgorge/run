@@ -96,6 +96,8 @@ function arrow(g: CanvasRenderingContext2D, r: number) {
 /** 地图上的警情 */
 export interface Intel {
   units: { x: number; z: number; yaw: number; alert: boolean }[];
+  /** 下车的警察 */
+  feet?: { x: number; z: number; yaw: number; alert: boolean }[];
   blocks: { x: number; z: number; yaw: number; half: number; spikes: boolean }[];
   /** 搜索圈 */
   search: { x: number; z: number; r: number } | null;
@@ -142,6 +144,26 @@ function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: num
     if (b.spikes) { g.fillStyle = '#14181b'; for (let k = -w + 1; k < w - 1; k += h * 1.1) { g.beginPath(); g.moveTo(k, h / 2); g.lineTo(k + h * 0.5, -h / 2); g.lineTo(k + h, h / 2); g.fill(); } }
     g.restore();
   }
+  for (const u of i.feet ?? []) {
+    const [x, y] = to(u.x, u.z);
+    if (i.search) {
+      // 步行的警察看得近一些
+      const dir = turn - u.yaw + Math.PI / 2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.arc(x, y, 34 * scale + size * 0.5, dir - 1.1, dir + 1.1);
+      g.closePath();
+      g.fillStyle = 'rgba(120,175,255,.34)';
+      g.fill();
+    }
+    g.beginPath();
+    g.arc(x, y, size * 0.36, 0, Math.PI * 2);
+    g.fillStyle = u.alert ? RED : BLUE;
+    g.fill();
+    g.lineWidth = size * 0.17;
+    g.strokeStyle = '#fff';
+    g.stroke();
+  }
   i.units.forEach((u, k) => {
     const [x, y] = to(u.x, u.z);
     g.beginPath();
@@ -165,10 +187,10 @@ export class MiniMap {
     this.canvas.setAttribute('role', 'img');
     this.canvas.setAttribute('aria-label', '小地图');
   }
-  draw(x: number, z: number, yaw: number, speed: number, dt: number, intel: Intel | null = null) {
+  draw(x: number, z: number, yaw: number, speed: number, dt: number, intel: Intel | null = null, walking = false) {
     const { g } = this;
     const d = this.canvas.width / this.w;
-    this.zoom = damp(this.zoom, lerp(0.66, 0.34, clamp(speed / 60, 0, 1)), 1.6, dt);
+    this.zoom = damp(this.zoom, walking ? 1.05 : lerp(0.66, 0.34, clamp(speed / 60, 0, 1)), 1.6, dt);
     const k = this.zoom / K;
     g.setTransform(d, 0, 0, d, 0, 0);
     g.fillStyle = '#2c3335';

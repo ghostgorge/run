@@ -8,14 +8,17 @@ import { type VariantId, VARIANTS } from '../vehicle/variants';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import { riverMask, WATER_Y } from '../world/layout';
 import { type Response, TOUGH } from './response';
+import { crewOf } from './crew';
+import type { Suspect } from './suspect';
 import type { Trail } from './Trail';
 import type { Wanted } from './Wanted';
 
-export type Role = 'chase' | 'hold' | 'leave' | 'dead';
+/** empty：车上的人都没了，警灯还闪着，可以偷 */
+export type Role = 'chase' | 'hold' | 'leave' | 'dead' | 'empty';
 export interface Scene {
   physics: Physics;
   graph: LaneGraph;
-  player: VehiclePhysics;
+  player: Suspect;
   wanted: Wanted;
   trail: Trail;
   resp: Response;
@@ -63,6 +66,10 @@ export class PoliceUnit {
   private readonly side: 1 | -1;
   /** 最近一次被玩家撞的冷却 */
   blame = 0;
+  /** 车上还有几个人；out 表示人已经下来，车停在原地等 */
+  crew: number;
+  out = false;
+  private still = 0;
 
   constructor(physics: Physics, readonly variant: VariantId, readonly id: number, p: { x: number; y: number; z: number; yaw: number }, speed = 0) {
     const spec = VARIANTS[variant];
@@ -71,6 +78,7 @@ export class PoliceUnit {
     if (speed) this.car.launch(speed);
     this.driver = new Driver(this.car);
     this.hp = TOUGH[variant] ?? 30;
+    this.crew = crewOf(variant);
     this.side = id % 2 ? 1 : -1;
     this.timer = (id % 6) / 60;
     this.item = {
@@ -79,6 +87,15 @@ export class PoliceUnit {
     };
   }
   get active() { return this.role === 'chase' || this.role === 'hold'; }
+  /** 已经停下来，而且没法再靠近了 */
+  get arrived() { return this.still > 1 && (this.driver.remaining < 14 || this.direct || this.driver.jams > 0 || this.still > 4); }
+  /** 第 i 个人下车的位置：先左前（驾驶位），再右前、左后、右后 */
+  door(i: number) {
+    const { car } = this;
+    const side = (i % 2 ? -1 : 1) * (car.spec.width / 2 + 0.5);
+    const along = (i % 4) < 2 ? car.spec.length * 0.08 : -car.spec.length * 0.16;
+    return { x: car.pos.x + car.left.x * side + car.fwd.x * along, y: car.pos.y, z: car.pos.z + car.left.z * side + car.fwd.z * along };
+  }
 
   /** 视野：正前方约 150 度，近处全向 */
   private look(s: Scene) {
@@ -86,8 +103,11 @@ export class PoliceUnit {
     const p = s.player.pos;
     _a.copy(p).sub(car.pos);
     this.dist = _a.length();
-    if (this.dist > s.resp.sight || !this.active) return false;
-    if (this.dist > (this.rolling ? 75 : 26) && _a.dot(car.fwd) / this.dist < 0.24) return false;
+    const hide = s.player.exposure ?? 1;
+    if (this.dist > s.resp.sight * hide || !this.active || (this.out && this.crew === 0)) return false;
+    if (this.dist > (this.rolling ? 75 : 26 * hide) && _a.dot(car.fwd) / this.dist < 0.24) return false;
+    // 步行的人可以躲在车后、灯杆后
+    if (s.player.onFoot) return s.physics.between(car.pos.x, car.pos.y + 1.25, car.pos.z, p.x, p.y + (s.player.tall ?? 1.7) - 0.16, p.z, GROUPS.walk, car.body) === null;
     return clear(s.physics, car.pos.x, car.pos.y + 1.25, car.pos.z, p.x, p.y + 0.85, p.z);
   }
   /** 直线开过去行不行：没有护栏、墙和水 */
@@ -122,7 +142,7 @@ export class PoliceUnit {
   private plan(s: Scene) {
     const { car, driver } = this;
     this.sees = this.look(s);
-    if (this.role === 'dead' || this.role === 'hold') return;
+    if (this.role === 'dead' || this.role === 'hold' || this.role === 'empty' || this.out) return;
     driver.avoid(s.obstacles.filter((o) => Math.abs(o.x - car.pos.x) < 45 && Math.abs(o.z - car.pos.z) < 45 && Math.hypot(o.x - car.pos.x, o.z - car.pos.z) > 1.5));
     // 高速时离得远就沿路追，直线抄过去会切进弯道内侧的护栏
     const near = car.vel.length() > 24 ? 42 : 90;
@@ -157,7 +177,7 @@ export class PoliceUnit {
       if (this.carryOn(s, 240)) return;
     }
     // 附近有玩家走过的轨迹：跟着开，绝不会撞墙
-    const crumbs = s.trail.from(car.pos);
+    const crumbs = s.player.onFoot ? null : s.trail.from(car.pos);
     if (crumbs) { driver.follow(new Path(crumbs.x, crumbs.z, this.grip(), 6.5, Math.max(14, s.player.vel.length() + 6))); this.reroute = 0; return; }
     if (this.reroute > 0 && driver.path && driver.remaining > 10) return;
     this.reroute = 1.4 + (this.id % 5) * 0.12;
@@ -165,10 +185,10 @@ export class PoliceUnit {
     let goal: Spot | null = null;
     const v = s.player.vel.length();
     if (s.lane && this.rank >= 2 && v > 9) goal = s.graph.ahead(s.lane, clamp(v * (3 + (this.rank % 3) * 1.6), 60, 260));
-    this.route(s, goal ?? s.spots, 60);
+    this.route(s, goal ?? s.spots, s.player.onFoot ? 5 : 60);
   }
   /** 已经在玩家前方，而且朝同一方向 */
-  private leading(p: VehiclePhysics) {
+  private leading(p: Suspect) {
     const v = p.vel.length();
     if (v < 14) return false;
     const { car } = this;
@@ -207,7 +227,8 @@ export class PoliceUnit {
     if ((this.timer -= STEP_DT) <= 0) { this.timer += 0.1; this.think(s); }
     const boost = s.resp.boost;
     car.boost = this.role === 'chase' ? 1 + (boost - 1) * (0.3 + 0.7 * smoothstep(18, 90, this.dist)) + smoothstep(90, 220, this.dist) * 0.25 : 1;
-    if (this.role === 'dead' || this.role === 'hold') driver.halt();
+    this.still = car.vel.length() < 1.4 ? this.still + STEP_DT : 0;
+    if (this.role === 'dead' || this.role === 'hold' || this.role === 'empty' || this.out) driver.halt();
     else if (this.role === 'leave') driver.onPath(14);
     else if (this.direct) this.pursue(s);
     else if (s.wanted.state === 'search') driver.onPath(s.wanted.hidden < 0.35 ? (s.lane?.link.road?.kind === 'highway' ? 50 : 26) : 16);
@@ -231,6 +252,7 @@ export class PoliceUnit {
     const wide = (p.spec.width + car.spec.width) / 2;
     const { ram } = s.resp;
     const cap = s.resp.speed;
+    if (p.onFoot) { this.closeIn(p); return; }
     if (v < 5) {
       // 围停：各占一个方位，靠近后停住
       const k = this.rank % 6;
@@ -278,6 +300,16 @@ export class PoliceUnit {
     driver.toward(p.pos.x + p.vel.x * lead + fwd.x * 6 + left.x * off, p.pos.z + p.vel.z * lead + fwd.z * 6 + left.z * off, Math.min(cap, v + 7), !beside);
   }
 
+  /** 目标在步行：开到近处停下，各自占一个方向，给下车的人当掩体 */
+  private closeIn(p: Suspect) {
+    const { car, driver } = this;
+    const stop = 9.5 + (this.rank % 3) * 2.6;
+    const v = car.vel.length();
+    // 已经够近，或者刹车距离到了
+    if (this.dist < stop + 1.5 + (v * v) / 17) { driver.halt(); if (v > 3) { driver.input.brake = 1; driver.input.steer = this.side * 0.35; } return; }
+    driver.toward(p.pos.x + p.vel.x * 0.5, p.pos.z + p.vel.z * 0.5, clamp((this.dist - stop) * 1.1, 4, 24), true);
+  }
+
   /** 物理步之后：结算撞击，返回本步伤害 */
   post() {
     const { car } = this;
@@ -291,7 +323,8 @@ export class PoliceUnit {
     }
     if (car.pos.y < WATER_Y - 0.5) this.hp = 0;
     if (car.up.y < 0.3 && car.vel.length() < 2) this.hp -= STEP_DT * 20;
-    if (this.hp <= 0) { this.role = 'dead'; this.siren = false; this.sees = false; }
+    if (this.hp <= 0 && this.role === 'empty') { this.role = 'dead'; this.siren = false; }
+    else if (this.hp <= 0) { this.role = 'dead'; this.siren = false; this.sees = false; }
     return hard;
   }
 

@@ -172,6 +172,8 @@ export interface PropsOut {
   group: Group;
   props: Prop[];
   trees: CylCollider[];
+  /** 能蹲进去藏身的灌木 */
+  bushes: { x: number; z: number; r: number }[];
   boxes: BoxCollider[];
   parked: ParkedSpot[];
   update(camera: Vector3, time: number, dt: number): void;
@@ -388,6 +390,61 @@ export function buildProps(
       plant(pick(r, ['broad', 'bush', 'broad'] as const), x, z, 9.15, range(r, 0.7, 1.1));
     }
   }
+  // 能躲人的地方：楼间空地和江边的成片灌木（单独的随机序列，不影响上面的布置）
+  const r2 = makeRng(4021);
+  const thicket = (x: number, z: number, y: (x: number, z: number) => number) => {
+    const n = 3 + Math.floor(r2() * 2);
+    const a0 = r2() * 6.28;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * 6.28 + range(r2, -0.3, 0.3);
+      const d = i ? range(r2, 0.9, 1.4) : 0.2;
+      const bx = x + Math.cos(a) * d;
+      const bz = z + Math.sin(a) * d;
+      treeList.push({ type: 'bush', x: bx, y: y(bx, bz) - 0.12, z: bz, s: range(r2, 1.05, 1.4), yaw: r2() * 6.28, c: new Color(pick(r2, TINTS.bush)).multiplyScalar(range(r2, 0.85, 1.05)) });
+    }
+  };
+  const clear = (x: number, z: number, d: number) => !treeList.some((q) => q.type !== 'bush' && Math.abs(q.x - x) < d && Math.abs(q.z - z) < d);
+  for (const b of net.blocks) {
+    if (isPark(b.cx, b.cz)) continue;
+    let left = Math.max(2, Math.round(b.area / 1100));
+    for (let i = 0; i < left * 8 && left > 0; i++) {
+      const p = pick(r2, b.polygon);
+      const q = pick(r2, b.polygon);
+      const k = range(r2, 0.25, 0.94);
+      const m = r2();
+      const x = b.cx + (p.x + (q.x - p.x) * m - b.cx) * k;
+      const z = b.cz + (p.z + (q.z - p.z) * m - b.cz) * k;
+      if (feet.contains(x, z, 1.4) || onRoad(x, z, 1.2) || !clear(x, z, 1.8)) continue;
+      thicket(x, z, () => 9.15);
+      left--;
+    }
+  }
+  for (let z = -418; z < 575; z += 27) {
+    const x = riverX(z) - 57 + range(r2, -1.5, 1.5);
+    if (!net.query(x, z, 14).length && clear(x, z, 1.8)) thicket(x, z, (a, b) => terrain.height(a, b));
+  }
+  // 人行道上的花坛：齐腰高，能蹲在后面
+  for (const road of net.roads) {
+    if (road.spec.sidewalk < 2 || road.kind === 'lane') continue;
+    for (const side of [1, -1]) {
+      for (let s = road.trimA + 18.5; s < road.length - road.trimB - 9; s += 26) {
+        const p = net.sampleAt(road, s);
+        if (p.bridge || r2() < 0.5) continue;
+        const q = rightOf(p.tx, p.tz);
+        const o = (road.spec.width / 2 + 1.15) * side;
+        const x = p.x + q.x * o;
+        const z = p.z + q.z * o;
+        if (!clear(x, z, 2.1) || props.some((k) => Math.abs(k.x - x) < 2 && Math.abs(k.z - z) < 2)) continue;
+        const yaw = Math.atan2(p.tx, p.tz) + Math.PI / 2;
+        const y = p.y + 0.15;
+        batch.get('concrete', x, z).box(x, y - 0.1, z, 2.8, 1, 0.8, yaw, t(0xd9d2c4));
+        batch.get('painted', x, z).box(x, y + 0.88, z, 2.94, 0.1, 0.94, yaw, t(0xa9a295), { bottom: true });
+        const g = batch.get('painted', x, z);
+        for (const k of [-0.95, -0.32, 0.32, 0.95]) blob(g, x + p.tx * k, y + 0.98, z + p.tz * k, range(r2, 0.36, 0.46), 0.5, 0, t(0x4a6d2c), t(0x93b14c), r2);
+        boxes.push({ x, y: y + 0.44, z, hx: 1.4, hy: 0.52, hz: 0.42, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, kind: 'prop' });
+      }
+    }
+  }
   // 麦垛
   for (const f of fields) {
     if (f.type !== 'wheat') continue;
@@ -527,7 +584,7 @@ export function buildProps(
   }
 
   return {
-    group, props, trees, boxes, parked,
+    group, props, trees, boxes, parked, bushes: treeList.filter((q) => q.type === 'bush').map((q) => ({ x: q.x, z: q.z, r: 1.15 * q.s })),
     update(cam, time, dt) {
       for (const c of treeChunks) {
         const d = Math.hypot(cam.x - c.x, cam.z - c.z) - c.r;
