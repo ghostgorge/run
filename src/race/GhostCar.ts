@@ -23,8 +23,8 @@ export class GhostCar {
     const spec = { ...specOf(ghost.car), rim: ghost.rim, wing: ghost.wing };
     this.height = spec.height; this.r = spec.wheelR;
     this.model = createVehicleModel(spec, ghost.color);
-    const tint = new Color(ghost.color).lerp(new Color(0x9fdcff), 0.55);
-    this.skin = new MeshStandardMaterial({ color: tint, emissive: new Color(0x3d93c4), emissiveIntensity: 0.5, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.4 });
+    const tint = new Color(ghost.color).lerp(new Color(0x7fd0ff), 0.72);
+    this.skin = new MeshStandardMaterial({ color: tint, emissive: new Color(0x2f9be0), emissiveIntensity: 0.75, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.5 });
     this.depth = new MeshBasicMaterial({ colorWrite: false, transparent: true });
     const all: Mesh[] = [];
     this.model.root.traverse((o) => { if ((o as Mesh).isMesh) all.push(o as Mesh); });
@@ -54,7 +54,7 @@ export class GhostCar {
     this.model.wheels.forEach((w) => { w.quaternion.setFromAxisAngle(_x, this.spin); });
     const d = Math.min(this.pos.distanceTo(me), this.pos.distanceTo(eye) - 1);
     const gone = clamp((this.ghost.time + 1.5 - time) / 1.5, 0, 1);
-    this.skin.opacity = 0.46 * clamp((d - 2.4) / 7, 0, 1) * gone;
+    this.skin.opacity = 0.58 * clamp((d - 2.4) / 7, 0, 1) * gone;
     this.group.visible = this.skin.opacity > 0.01;
   }
   dispose() {

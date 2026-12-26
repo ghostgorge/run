@@ -367,7 +367,7 @@ export class Racing {
     if (this.solo) {
       const g = this.ghost?.ghost; const { time } = race.me;
       const all = [{ name: t('你'), me: true, car: t(this.g.car.spec.name), at: time }, ...(g ? [{ name: this.label(g), me: false, car: t(specOf(g.car).name), at: g.time }] : [])].sort((a, b) => a.at - b.at);
-      this.g.ui.race.results(!g ? t('跑完了') : time < g.time ? t('赢了影子') : t('输给影子'), t(race.course.track.name), all.map((q, i) => ({ place: i + 1, name: q.name, me: q.me, car: q.car, time: lapTime(q.at) })), null, this.extra, this.taped);
+      this.g.ui.race.results(!g ? t('跑完了') : time < g.time ? t('赢了影子') : t('输给影子'), t(race.course.track.name) + (g ? `　${exact(time - g.time)}` : ''), all.map((q, i) => ({ place: i + 1, name: q.name, me: q.me, car: q.car, time: lapTime(q.at) })), null, this.extra, this.taped);
       return;
     }
     this.g.ui.race.results(place === 1 ? t('第一名') : t('第 {0} 名', nth(place)), t(race.course.track.name), rows, this.gain, this.extra);
