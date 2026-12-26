@@ -1,5 +1,6 @@
 import { saveSettings, settings, type Quality } from '../core/settings';
 import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
+import { SKY_KINDS, TIMES, WEATHER } from '../world/climate';
 import { SPAWNS, WORLD_HALF } from '../world/layout';
 import { css, h, show } from './dom';
 import { drawBigMap, type Intel, MiniMap } from './map';
@@ -17,6 +18,8 @@ export interface UiEvents {
   closeMap(): void;
   teleport(i: number): void;
   settings(): void;
+  /** 出发的时刻或天气换了 */
+  climate(): void;
   sound(high?: boolean): void;
 }
 
@@ -38,7 +41,7 @@ export type Pursued = 'clean' | 'chase' | 'search';
 
 type Help = [string[], string][];
 const KEY_HELP: Help = [
-  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯'],
+  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'],
 ];
 const FOOT_HELP: Help = [
   [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '推开'], [['V'], '换肩、拉远'],
@@ -71,7 +74,7 @@ export class Ui {
   };
   // 行车
   private readonly d = {
-    speed: h('div', { class: 'speed' }, '0'), gear: h('span', { class: 'gear' }, 'N'), rpm: h('i'), rpmBox: h('div', { class: 'rpm' }), road: h('b'), area: h('span'), street: h('div', { class: 'street' }), keys: h('div', { class: 'keys' }), fps: h('div', { class: 'fps' }),
+    speed: h('div', { class: 'speed' }, '0'), gear: h('span', { class: 'gear' }, 'N'), rpm: h('i'), rpmBox: h('div', { class: 'rpm' }), road: h('b'), area: h('span'), clock: h('time'), street: h('div', { class: 'street' }), keys: h('div', { class: 'keys' }), fps: h('div', { class: 'fps' }),
     stars: [] as HTMLElement[], wanted: h('div', { class: 'wanted', role: 'status', hidden: true }), state: h('span', { class: 'state' }), hide: h('i'), hideBox: h('div', { class: 'hide' }),
     radio: h('div', { class: 'radio' }), alert: h('div', { class: 'alert', role: 'status' }), arrest: h('div', { class: 'arrest', hidden: true }), arrestBar: h('i'), tires: h('div', { class: 'tires', hidden: true }), radar: h('div', { class: 'radar' }),
     banner: h('div', { class: 'banner', role: 'status' }), dash: h('div', { class: 'dash' }),
@@ -150,11 +153,22 @@ export class Ui {
     const stats = h('dl', { class: 'stats' });
     names.forEach((n, i) => stats.append(h('dt', {}, n), h('dd', {}, el.bars[i])));
     const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    const pickOne = <T,>(label: string, list: readonly (readonly [T, string])[], get: () => T, set: (v: T) => void) => {
+      const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
+      for (const [v, t] of list) seg.append(h('button', { role: 'radio', 'aria-checked': String(get() === v), onclick: (e: Event) => {
+        set(v); saveSettings();
+        seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === e.currentTarget)));
+        on.sound(); on.climate();
+      } }, t));
+      return h('div', { class: 'when' }, h('b', {}, label), seg);
+    };
     this.garage = h('div', { class: 'garage' },
       h('div', { class: 'brand' }, 'RUN'),
       touch && h('div', { class: 'touch' }, '目前需要键盘或手柄，手机触屏还不能开车'),
       h('section', { class: 'car' }, el.kind, el.name, el.blurb, stats, el.swatches),
-      h('section', { class: 'place' }, h('h2', {}, '从哪里出发'), map, list, el.hint),
+      h('section', { class: 'place' }, h('h2', {}, '从哪里出发'), map, list, el.hint,
+        pickOne('时间', TIMES.map((t, i) => [i, t.name] as const), () => settings.time, (v) => { settings.time = v; }),
+        pickOne('天气', SKY_KINDS.map((k) => [k as string, WEATHER[k].name] as const), () => settings.sky, (v) => { settings.sky = v; })),
       h('div', { class: 'dock' }, tabs, this.starPicker(), el.go),
     );
   }
@@ -201,7 +215,7 @@ export class Ui {
     for (const [k, t] of KEY_HELP.slice(0, 8)) d.keys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t));
     for (const [k, t] of FOOT_HELP.slice(0, 10)) d.footKeys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t));
     d.hpBox.append(d.hp);
-    d.radar.append(this.mini.canvas, d.hpBox, h('div', { class: 'where' }, d.road, d.area));
+    d.radar.append(this.mini.canvas, d.hpBox, h('div', { class: 'where' }, d.road, d.area, d.clock));
     const row = h('div', { class: 'row' });
     for (let i = 0; i < 5; i++) { const s = h('span'); s.append(star()); d.stars.push(s); row.append(s); }
     d.hideBox.append(d.hide);
@@ -233,10 +247,11 @@ export class Ui {
     d.rpm.style.transform = `scaleX(${Math.min(1, rpm).toFixed(3)})`;
     d.rpmBox.classList.toggle('hot', rpm > 0.93);
   }
-  where(road: string, area: string) {
+  where(road: string, area: string, clock = '') {
     const { d } = this;
     d.road.textContent = road;
     d.area.textContent = area;
+    d.clock.textContent = clock;
     if (road && road !== this.lastStreet) {
       this.lastStreet = road;
       d.street.replaceChildren(road, h('small', {}, area));
@@ -449,6 +464,7 @@ export class Ui {
         ...row('s-mouse', '鼠标灵敏度', range('s-mouse', 0.3, 2.5, 0.1, () => settings.mouse, (v) => { settings.mouse = v; })),
         ...row('s-inv', '上下反转', check('s-inv', () => settings.invertY, (v) => { settings.invertY = v; })),
         ...row('s-shake', '镜头震动', check('s-shake', () => settings.shake, (v) => { settings.shake = v; })),
+        ...row('s-flow', '时间和天气会变', check('s-flow', () => settings.flow, (v) => { settings.flow = v; }), '关掉就一直停在出发时的样子'),
         ...row('s-live', '新闻直播', check('s-live', () => settings.live, (v) => { settings.live = v; }), '2 星起有新闻直升机跟拍，按 N 放大'),
         ...row('s-voice', '播音员语音', check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), '系统里要有中文语音'),
         ...row('s-fps', '显示帧率', check('s-fps', () => settings.fps, (v) => { settings.fps = v; show(this.d.fps, v); })))),

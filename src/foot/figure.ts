@@ -2,7 +2,6 @@ import {
   Bone, BufferAttribute, BufferGeometry, CanvasTexture, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Skeleton, SkinnedMesh, SRGBColorSpace,
 } from 'three';
 import { rgb, type RGB } from '../core/geo';
-import { SUN_DIR } from '../world/sun';
 import { B, type Face, type Hat, type Hold, sculptBody, type Shape } from './body';
 import { type GunShape, gunGeometry } from './guns';
 import { type Bodywork, S } from './sculpt';
@@ -103,12 +102,12 @@ export function bodyMaterial() {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = isMetal * 0.85;')
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         {
-          vec3 sv = (viewMatrix * vec4(${SUN_DIR.x.toFixed(4)}, ${SUN_DIR.y.toFixed(4)}, ${SUN_DIR.z.toFixed(4)}, 0.0)).xyz;
+          vec3 sv = (viewMatrix * vec4(airSun, 0.0)).xyz;
           float nl = dot(normal, sv);
           float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
           // 皮肤：明暗交界处泛红，布料：边缘一层绒光
-          totalEmissiveRadiance += diffuseColor.rgb * isSkin * vec3(0.13, 0.035, 0.018) * smoothstep(-0.45, 0.05, nl) * smoothstep(0.5, 0.0, nl);
-          totalEmissiveRadiance += diffuseColor.rgb * rim * (isCloth * 0.22 + isSkin * 0.12 + isHair * 0.3);
+          totalEmissiveRadiance += diffuseColor.rgb * isSkin * vec3(0.13, 0.035, 0.018) * airBeam * smoothstep(-0.45, 0.05, nl) * smoothstep(0.5, 0.0, nl);
+          totalEmissiveRadiance += diffuseColor.rgb * rim * airSky * (isCloth * 0.22 + isSkin * 0.12 + isHair * 0.3);
         }`);
   };
   return m;

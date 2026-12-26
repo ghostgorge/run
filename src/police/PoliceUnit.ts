@@ -1,3 +1,4 @@
+import { COND } from '../core/conditions';
 import { Color, Quaternion, Vector3 } from 'three';
 import type { LaneGraph, Spot } from '../ai/LaneGraph';
 import { Driver, type Obstacle, Path } from '../ai/Driver';
@@ -195,7 +196,7 @@ export class PoliceUnit {
     const along = ((car.pos.x - p.pos.x) * p.vel.x + (car.pos.z - p.pos.z) * p.vel.z) / v;
     return along > 18 && along > this.dist * 0.6 && (car.fwd.x * p.vel.x + car.fwd.z * p.vel.z) / v > 0.4;
   }
-  private grip() { return 8.4 * this.car.spec.gripF; }
+  private grip() { return 8.4 * this.car.spec.gripF * COND.grip; }
   private route(s: Scene, goal: Spot | Spot[] | null, end: number) {
     const goals = Array.isArray(goal) ? goal : goal ? [goal] : [];
     const { car } = this;
@@ -333,6 +334,7 @@ export class PoliceUnit {
     item.pos.lerpVectors(car.prevPos, car.pos, alpha);
     item.rot.slerpQuaternions(car.prevRot, car.rot, alpha);
     item.brake = car.braking > 0.05 || car.handbrake;
+    item.dark = this.role === 'dead';
     item.beacon = this.role === 'dead' || this.role === 'leave' ? 0 : 0.01 + (this.id * 0.37) % 1;
     car.wheels.forEach((w, i) => { const q = item.wheels![i]; q.y = w.hard.y - w.length; q.steer = w.steer; q.spin = w.spin; q.flat = w.flat; });
     return item;

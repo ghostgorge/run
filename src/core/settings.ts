@@ -10,9 +10,13 @@ export interface Settings {
   /** 新闻直播小窗、播音员语音 */
   live: boolean;
   voice: boolean;
+  /** 出发的时刻与天气；flow：开着的时候会自己变 */
+  time: number;
+  sky: string;
+  flow: boolean;
 }
 const KEY = 'run.settings.v1';
-const DEFAULTS: Settings = { quality: 'medium', autoScale: true, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true };
+const DEFAULTS: Settings = { quality: 'medium', autoScale: true, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true, time: 2, sky: 'clear', flow: true };
 
 export const settings: Settings = { ...DEFAULTS };
 try {

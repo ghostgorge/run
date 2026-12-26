@@ -4,7 +4,7 @@ import { clamp, clamp01, lerp, makeRng, noise2, pick, range, type Rng, smoothste
 import { WORLD_HALF } from './layout';
 import type { RoadNetwork } from './network';
 import type { Footprints } from './footprints';
-import { SUN_DIR } from './sun';
+import { BASE_SUN as SUN_DIR } from './air';
 import type { Terrain } from './terrain';
 import { canvas, texture } from './textures';
 
@@ -218,7 +218,7 @@ export function foliageMaterial() {
       #else
         vec2 wp = position.xz;
       #endif
-      float wh = smoothstep(0.4, 6.0, position.y) * step(vMapUv.x, 0.985);
+      float wh = smoothstep(0.4, 6.0, position.y) * step(vMapUv.x, 0.985) * (1.0 + airK.y * 1.7);
       transformed.xz += vec2(sin(uWind * 0.9 + wp.x * 0.07 + wp.y * 0.05), cos(uWind * 0.7 + wp.y * 0.08)) * 0.13 * wh;
       transformed += normal * sin(uWind * 3.1 + position.x * 2.3 + position.z * 1.7 + wp.x) * 0.035 * step(vMapUv.x, 0.985);`);
     s.fragmentShader = s.fragmentShader
@@ -232,9 +232,9 @@ export function foliageMaterial() {
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         // 逆光时叶子透亮
-        vec3 sv = (viewMatrix * vec4(${SUN_DIR.x.toFixed(4)}, ${SUN_DIR.y.toFixed(4)}, ${SUN_DIR.z.toFixed(4)}, 0.0)).xyz;
+        vec3 sv = (viewMatrix * vec4(airSun, 0.0)).xyz;
         float through = pow(max(dot(normalize(vViewPosition), -sv), 0.0), 3.0);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.25, 1.1, 0.45) * (through * 0.85 + 0.07) * step(vMapUv.x, 0.985);`);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.25, 1.1, 0.45) * (through * 0.85 * airBeam + 0.07 * airSky) * step(vMapUv.x, 0.985);`);
   };
   return m;
 }

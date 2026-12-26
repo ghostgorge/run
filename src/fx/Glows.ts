@@ -1,7 +1,7 @@
 import { AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial } from 'three';
 
-const MAX = 96;
-/** 发光点：警灯、信号弹。每帧重新填写 */
+const MAX = 420;
+/** 发光点：警灯、车灯、信号弹。每帧重新填写 */
 export class Glows {
   readonly mesh: Mesh;
   private readonly pos = new Float32Array(MAX * 4);

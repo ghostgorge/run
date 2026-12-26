@@ -118,7 +118,7 @@ export class Pursuit {
   }
   private patrolSees(c: TrafficCar, p: Suspect, range: number) {
     const a = c.nowPos;
-    return a.distanceTo(p.pos) < range && clear(this.physics, a.x, a.y + 1.3, a.z, p.pos.x, p.pos.y + 0.9, p.pos.z);
+    return a.distanceTo(p.pos) < range * (p.exposure ?? 1) && clear(this.physics, a.x, a.y + 1.3, a.z, p.pos.x, p.pos.y + 0.9, p.pos.z);
   }
   crime(kind: Crime, p: Suspect, scale = 1) {
     if (this.busted) return;

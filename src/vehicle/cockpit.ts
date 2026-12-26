@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Euler, FrontSide, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, Quaternion, ShaderMaterial, SRGBColorSpace, type Texture, TorusGeometry, Vector3,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CustomBlending, CylinderGeometry, Euler, FrontSide, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Quaternion, ShaderMaterial, SRGBColorSpace, type Texture, TorusGeometry, Vector3,
 } from 'three';
 import { type RGB, rgb } from '../core/geo';
 import { clamp, clamp01, damp, lerp } from '../core/math';
@@ -9,7 +9,7 @@ import { Figure, pack } from '../foot/figure';
 import { PLAYER } from '../foot/outfits';
 import { blend, Bodywork, brick, carve, cast, egg, mass, type P3, rod, S, type Sdf, STILL } from '../foot/sculpt';
 import { MiniMap } from '../ui/map';
-import { SUN_DIR } from '../world/sun';
+import { AIR, airUniforms } from '../world/air';
 import type { VehicleSpec } from './specs';
 import type { VehiclePhysics } from './VehiclePhysics';
 
@@ -44,6 +44,8 @@ const KINDS: Partial<Record<S, number>> = { [PAD]: 1, [LOW]: 1, [PLASTIC]: 2, [M
 /** 内饰材质：皮纹、塑料细砂、金属、亮黑；车里比外面暗 */
 function cabinMaterial(belt: number, floor: number, open = false) {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 });
+  // 车顶和车门挡住了大半路灯
+  m.defines = { ...m.defines, INDOOR: '0.16' };
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float kind;\nvarying float vKind;\nvarying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vRest = position;');
@@ -459,24 +461,65 @@ class Dials {
   }
 }
 
-/** 前风挡：天光反射、仪表台倒影、迎光时的灰尘 */
+/** 前风挡：天光反射、仪表台倒影、迎光时的灰尘；下雨时有水珠和雨刮扫过的痕迹 */
+const wipe = { value: 0 };
+const aspect = { value: 2.3 };
+/** 雨刮：支点在下沿的横向位置、长度（以玻璃高度为单位） */
+const WIPE = [{ x: 0.2, r: 0.98 }, { x: 0.6, r: 0.98 }];
 const glass = new ShaderMaterial({
-  transparent: true, depthWrite: false, blending: AdditiveBlending, side: FrontSide,
+  transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, side: FrontSide,
+  uniforms: { ...airUniforms(), uWipe: wipe, uAsp: aspect },
   vertexShader: /* glsl */ `varying vec3 vN, vW; varying vec2 vQ; void main() { vQ = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
+    uniform vec3 airSun, airBeam, airSky; uniform vec4 airK, airT; uniform float uWipe, uAsp;
     varying vec3 vN, vW; varying vec2 vQ;
     float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
     float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+    // 一层水珠：每格一颗，按自己的节奏出现、长大、被刮掉；返回法线偏移与覆盖
+    vec3 beads(vec2 p, float scale, float dens, float since) {
+      vec2 g = p * scale, i = floor(g), f = fract(g) - 0.5;
+      float a = h(i), b = h(i + 3.7), c = h(i + 9.1);
+      float t = airT.x * (0.25 + 0.5 * b) + a * 9.0;
+      float on = step(1.0 - dens, h(i + floor(t) * 1.37)) * step(c * 1.1, since);
+      vec2 o = f - vec2(a - 0.5, b - 0.5) * 0.55;
+      o.y *= 0.82;
+      float r = (0.1 + 0.2 * c) * smoothstep(0.0, 0.2, fract(t)) * smoothstep(1.0, 0.75, fract(t));
+      float d = length(o) / max(r, 1e-3);
+      return vec3(o / max(r, 1e-3), smoothstep(1.0, 0.8, d) * on);
+    }
     void main() {
       vec3 v = normalize(vW - cameraPosition), nn = normalize(vN);
       float f = pow(1.0 - abs(dot(v, nn)), 3.0);
       // 仪表台映在玻璃下半部
       float dash = smoothstep(0.75, 0.0, vQ.y) * (0.6 + 0.4 * n(vec2(vQ.x * 7.0, vQ.y * 3.0)));
-      vec3 sun = vec3(${SUN_DIR.x.toFixed(4)}, ${SUN_DIR.y.toFixed(4)}, ${SUN_DIR.z.toFixed(4)});
-      float into = pow(max(dot(v, sun), 0.0), 10.0);
+      float into = pow(max(dot(v, airSun), 0.0), 10.0) * min(airBeam.g, 1.0) * (1.0 - airK.z);
       float dust = n(vQ * vec2(60.0, 34.0)) * 0.5 + n(vQ * vec2(210.0, 120.0)) * 0.5;
-      vec3 c = vec3(0.62, 0.72, 0.8) * f * 0.1 + vec3(0.5, 0.42, 0.34) * dash * (0.012 + f * 0.07) + vec3(1.0, 0.82, 0.58) * into * (0.05 + dust * 0.16);
-      gl_FragColor = vec4(c, 1.0);
+      vec3 c = vec3(0.62, 0.72, 0.8) * airSky * f * 0.1 + vec3(0.5, 0.42, 0.34) * airSky * dash * (0.012 + f * 0.07) + vec3(1.0, 0.82, 0.58) * into * (0.05 + dust * 0.16);
+      float al = 0.0;
+      if (airK.y > 0.02) {
+        // 离上次被雨刮扫过有多久（0..1）
+        vec2 q = vec2(vQ.x * uAsp, vQ.y);
+        float since = 1.0;
+        ${WIPE.map((w) => `{
+          vec2 o = q - vec2(${w.x.toFixed(3)} * uAsp, -0.05);
+          float r = length(o), at = atan(o.y, o.x) / 3.14159;
+          if (r < ${w.r.toFixed(2)} && r > 0.16 && at > 0.0 && at < 0.94) { float a1 = uWipe - at, a2 = uWipe - 2.0 + at; since = min(since, a2 > 0.0 ? a2 : a1 > 0.0 ? a1 : uWipe + at); }
+        }`).join('\n        ')}
+        since = clamp(since * 0.9, 0.0, 1.0);
+        vec3 b1 = beads(q, 26.0, 0.55 * airK.y + 0.15, since), b2 = beads(q + 1.7, 52.0, 0.7 * airK.y, since);
+        vec3 d = b1.z > b2.z ? b1 : b2;
+        // 水珠像小透镜：上暗下亮，边缘有一圈暗边
+        float rim = smoothstep(0.4, 1.0, length(d.xy));
+        vec3 sky = vec3(0.6, 0.68, 0.74) * airSky + vec3(0.9, 0.75, 0.5) * airT.z * 0.12;
+        c = mix(c, sky * mix(0.95, 0.12, smoothstep(-0.7, 0.7, d.y)) * (1.0 - 0.6 * rim), d.z * 0.62);
+        al = d.z * 0.55;
+        // 水膜：没刮到的地方略微发雾
+        float film = since * airK.y * (0.05 + 0.06 * n(q * vec2(22.0, 5.0) + vec2(0.0, airT.x * 1.4)));
+        c += sky * film; al = max(al, film);
+      }
+      gl_FragColor = vec4(c, al);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`,
 });
 function glassGeometry(f: Surface, to: P3, u: [number, number], v: [number, number]) {
@@ -493,6 +536,7 @@ function glassGeometry(f: Surface, to: P3, u: [number, number], v: [number, numb
   return g;
 }
 
+const rubber = new MeshStandardMaterial({ color: 0x17191b, roughness: 0.7 });
 const colors = (t: Trim): Record<number, RGB> => ({
   ...FLAT, [PAD]: rgb(t.pad), [LOW]: rgb(t.low), [PLASTIC]: rgb(0x474b50), [METAL]: rgb(t.accent), [GLOSS]: rgb(0x0a0b0d), [SEAT]: rgb(t.seat), [INSERT]: rgb(t.insert), [ROOF]: rgb(t.roof), [THREAD]: rgb(t.thread), [CARPET]: rgb(0x46484b), [RED]: rgb(0xc22a1c),
 });
@@ -525,7 +569,7 @@ function pane2(w: number, h: number, u0: number, u1: number, v0: number, v1: num
 /** 所有镜子共用一张后视画面 */
 export const mirrorGlass = new MeshBasicMaterial({ color: new Color(0.84, 0.88, 0.9) });
 /** 车里屏幕要用到的外部信息 */
-export const dashInfo: { map: HTMLCanvasElement | null; place: string } = { map: null, place: '' };
+export const dashInfo: { map: HTMLCanvasElement | null; place: string; clock: string } = { map: null, place: '', clock: '' };
 
 const X = new Vector3(1, 0, 0);
 const driver = () => { const f = new Figure(PLAYER); f.dress('wheel'); f.detail(true); f.firstPerson(true); f.root.traverse((o) => { o.frustumCulled = false; }); return f; };
@@ -562,6 +606,7 @@ export class Cockpit {
     const mesh = (g: BufferGeometry, m = k!.material) => { const o = new Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; };
     this.group.add(mesh(k.body));
     const screen = new Mesh(k.glass, glass); screen.renderOrder = 8; this.group.add(screen);
+    this.wipers(shell.screen(1));
     const wheel = new Group();
     wheel.position.copy(p.wheel); wheel.rotation.x = p.tilt;
     this.column.copy(wheel.quaternion.setFromAxisAngle(X, p.tilt));
@@ -601,8 +646,40 @@ export class Cockpit {
     this.group.visible = false;
   }
 
+  private readonly arms: Mesh[] = [];
+  private asp = 2.3;
+  private swing = 0;
+  /** 两根雨刮臂，贴着玻璃外侧转 */
+  private wipers(f: Surface) {
+    const at = (u: number, v: number) => new Vector3(...f(lerp(-0.94, 0.94, u), lerp(0.03, 0.96, v)));
+    const u = at(1, 0.4).sub(at(0, 0.4)); const v = at(0.5, 1).sub(at(0.5, 0));
+    const h = v.length(); this.asp = u.length() / h;
+    const ux = u.clone().normalize(); const vx = v.clone().normalize();
+    const n = new Vector3().crossVectors(ux, vx).normalize(); if (n.z < 0) n.negate();
+    const basis = new Matrix4().makeBasis(ux, vx, new Vector3().crossVectors(ux, vx));
+    for (const w of WIPE) {
+      const g = new BoxGeometry(w.r * h * 0.84, 0.012, 0.012).translate(w.r * h * 0.58, 0, 0);
+      const arm = new Mesh(g, rubber);
+      const root = new Group();
+      root.quaternion.setFromRotationMatrix(basis);
+      root.position.copy(at(0.5, 0)).addScaledVector(u, w.x - 0.5).addScaledVector(v, -0.05).addScaledVector(n, 0.022);
+      root.add(arm); this.group.add(root); this.arms.push(arm);
+    }
+  }
+  private rain(dt: number) {
+    const k = AIR.k.y;
+    aspect.value = this.asp;
+    // 雨越大刮得越勤；雨停了扫完最后一下再归位
+    if (k > 0.03 || this.swing > 0.01) this.swing += dt * (k > 0.75 ? 2.3 : 1.55);
+    if (this.swing >= 2) this.swing = k > 0.03 ? this.swing - 2 : 0;
+    const s = this.swing; const e = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * x);
+    wipe.value = s < 1 ? e(s) : 1 + e(s - 1);
+    const a = Math.PI * 0.94 * (wipe.value < 1 ? wipe.value : 2 - wipe.value) + 0.02;
+    for (const m of this.arms) m.rotation.z = a;
+  }
   update(car: VehiclePhysics, dt: number) {
     const { plan: p, seat: s } = this;
+    this.rain(dt);
     // 方向盘最多转大半圈，手跟着转一段后在盘上滑
     this.turn = damp(this.turn, clamp(car.steer * 3.5, -2.2, 2.2), 16, dt);
     this.spin.rotation.z = -this.turn;
@@ -637,8 +714,8 @@ export class Cockpit {
     g.fillStyle = '#14181b'; g.fillRect(0, 256, 512, 48);
     g.fillStyle = '#f2f1ea'; g.font = '600 25px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif'; g.textBaseline = 'middle';
     g.textAlign = 'left'; g.fillText(dashInfo.place, 16, 281);
-    const d = new Date(); g.textAlign = 'right'; g.font = '600 30px "Barlow Condensed","Arial Narrow",sans-serif';
-    g.fillText(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, 496, 281);
+    g.textAlign = 'right'; g.font = '600 30px "Barlow Condensed","Arial Narrow",sans-serif';
+    g.fillText(dashInfo.clock, 496, 281);
     n.tex.needsUpdate = true;
   }
   dispose() { this.dials.texture.dispose(); this.nav?.tex.dispose(); this.man.dispose(); }

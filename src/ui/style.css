@@ -56,6 +56,11 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .place li button:hover { color: #fff; background: var(--ink-2); }
 .place li button[aria-checked=true] { color: #fff; background: var(--ink-2); box-shadow: inset 4px 0 var(--red); }
 .place .hint { margin: 8px 0 0; font-size: 13.5px; color: var(--dim); min-height: 3.1em; }
+.when { margin-top: 8px; }
+.when b { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+.when .seg { grid-auto-columns: 1fr; }
+.when .seg button { padding: 5px 0; font-size: 14px; white-space: nowrap; }
+.when .seg button:hover:not([aria-checked=true]) { color: #fff; }
 .dock { grid-area: 3 / 1 / 4 / 4; display: flex; align-items: stretch; gap: 20px; margin-top: 18px; }
 .tabs { display: grid; grid-template-columns: repeat(5, 1fr); flex: 1; background: var(--ink); min-width: 0; }
 .tabs button { padding: 13px 16px 14px; text-align: left; border-left: 1px solid var(--line); position: relative; }
@@ -83,7 +88,8 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .radar { position: absolute; left: 28px; bottom: 28px; width: 248px; background: var(--ink); padding: 4px; }
 .radar canvas { width: 100%; display: block; }
 .radar .where { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px 4px; font-size: 14px; white-space: nowrap; }
-.radar .where span { color: var(--dim); }
+.radar .where span { color: var(--dim); margin-left: auto; }
+.radar .where time { font-variant-numeric: tabular-nums; }
 .radar .where b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .dash { position: absolute; right: 34px; bottom: 26px; text-align: right; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.65), 0 0 22px rgba(0,0,0,.45); }
 .dash .speed { font: 600 112px/.8 var(--num); font-variant-numeric: tabular-nums; }
@@ -272,7 +278,14 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
   .garage .brand { font-size: 34px; }
   .car h1 { font-size: 60px; }
   .car .blurb { margin-bottom: 14px; }
-  .place .map { width: 200px; height: 200px; margin: 0 auto; }
+  .place { padding: 10px 12px; }
+  .place h2 { margin-bottom: 6px; }
+  .place .map { width: 168px; height: 168px; margin: 0 auto; }
+  .place ul { display: grid; grid-template-columns: 1fr 1fr; margin-top: 6px; }
+  .place .hint { margin-top: 4px; min-height: 2.8em; font-size: 13px; }
+  .when { margin-top: 5px; }
+  .when b { margin-bottom: 3px; }
+  .when .seg button { padding: 3px 0; }
   .place li button { padding: 3px 10px; }
 }
 @media (max-width: 1080px) {

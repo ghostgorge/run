@@ -1,3 +1,4 @@
+import { COND } from '../core/conditions';
 import { Quaternion, Vector3 } from 'three';
 import { approach, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { GROUPS, type Physics, RAPIER, STEP_DT, type Surface } from '../core/physics';
@@ -45,6 +46,8 @@ const v = { a: new Vector3(), b: new Vector3(), c: new Vector3(), r: new Vector3
 
 export class VehiclePhysics {
   readonly body: InstanceType<typeof RAPIER.RigidBody>;
+  /** 在警察眼里有多显眼（倍率）：夜里关灯、雨雾天会低一些 */
+  exposure = 1;
   readonly wheels: Wheel[] = [];
   readonly pos = new Vector3();
   readonly rot = new Quaternion();
@@ -320,7 +323,7 @@ export class VehiclePhysics {
       const vS = vel.dot(ws);
 
       const off = SURFACE_GRIP[w.surface] || (w.surface === 'dirt' ? lerp(s.offroad, 1, 0.45) : s.offroad);
-      const mu = (w.front ? s.gripF : s.gripR) * off * w.grip * (w.flat ? FLAT_GRIP : 1);
+      const mu = (w.front ? s.gripF : s.gripR) * off * w.grip * (w.flat ? FLAT_GRIP : 1) * COND.grip;
       const N = w.load;
       const peak = mu * N;
 

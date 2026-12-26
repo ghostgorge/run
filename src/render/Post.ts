@@ -2,7 +2,7 @@ import {
   type Camera, DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, Scene,
   ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget,
 } from 'three';
-import { SUN_DIR } from '../world/sun';
+import { AIR } from '../world/air';
 
 /**
  * 画面后期：高动态范围渲染 → 环境光遮蔽 → 泛光与光束 → 调色合成。
@@ -11,9 +11,10 @@ import { SUN_DIR } from '../world/sun';
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const DEPTH = /* glsl */ `
-  uniform sampler2D tDepth; uniform vec4 uCam; // near, far, tan(x), tan(y)
+  uniform sampler2D tDepth; uniform vec4 uCam; uniform vec2 uOff; // near, far, tan(x), tan(y)；画面偏心
   float viewZ(vec2 uv) { float d = texture2D(tDepth, uv).x; return uCam.x * uCam.y / (uCam.y - d * (uCam.y - uCam.x)); }
-  vec3 viewPos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) * uCam.zw * z, -z); }
+  vec3 viewPos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0 + uOff) * uCam.zw * z, -z); }
+  vec2 viewUv(vec3 p) { return (p.xy / (uCam.zw * -p.z) - uOff) * 0.5 + 0.5; }
   float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`;
 
 const pass = (uniforms: Record<string, { value: unknown }>, fragmentShader: string, defines: Record<string, number> = {}) =>
@@ -21,9 +22,7 @@ const pass = (uniforms: Record<string, { value: unknown }>, fragmentShader: stri
 
 export interface PostOptions { ao: boolean; rays: boolean; samples: number }
 /** 每帧的画面参数 */
-export interface Look { speed: number; hurt: number; time: number; spot?: Spot | null }
-/** 探照灯：从 from 照向 to，r 为光斑半径，k 为亮度 */
-export interface Spot { from: Vector3; to: Vector3; r: number; k: number }
+export interface Look { speed: number; hurt: number; time: number; /** 夜色、太阳光束的强弱 */ night: number; rays: number; solar: Vector3 }
 
 const LEVELS = 5;
 export class Post {
@@ -31,6 +30,7 @@ export class Post {
   private readonly aoA: WebGLRenderTarget;
   private readonly aoB: WebGLRenderTarget;
   private readonly ray: WebGLRenderTarget;
+  private readonly ssr: WebGLRenderTarget;
   private readonly down: WebGLRenderTarget[] = [];
   private readonly up: WebGLRenderTarget[] = [];
   private readonly quad: Mesh;
@@ -43,6 +43,8 @@ export class Post {
   private readonly mDown: ShaderMaterial;
   private readonly mUp: ShaderMaterial;
   private readonly mRay: ShaderMaterial;
+  private readonly mSsr: ShaderMaterial;
+  private readonly off = new Vector2();
   private readonly mMix: ShaderMaterial;
   private readonly size = new Vector2();
   private readonly sun = new Vector3();
@@ -57,11 +59,13 @@ export class Post {
     this.aoA = rt({ minFilter: NearestFilter, magFilter: NearestFilter });
     this.aoB = rt();
     this.ray = rt({ type: HalfFloatType });
+    this.ssr = rt({ type: HalfFloatType });
     for (let i = 0; i < LEVELS; i++) { this.down.push(rt({ type: HalfFloatType })); if (i < LEVELS - 1) this.up.push(rt({ type: HalfFloatType })); }
     const cam = { value: this.cam };
     const tDepth = { value: depth };
+    const uOff = { value: this.off };
 
-    this.mAo = pass({ tDepth, uCam: cam, uPx: { value: new Vector2() } }, /* glsl */ `
+    this.mAo = pass({ tDepth, uCam: cam, uOff, uPx: { value: new Vector2() } }, /* glsl */ `
       ${DEPTH}
       uniform vec2 uPx; varying vec2 vUv;
       vec3 at(vec2 uv) { return viewPos(uv, viewZ(uv)); }
@@ -132,8 +136,58 @@ export class Post {
         }
         gl_FragColor = vec4(texture2D(tAdd, vUv).rgb + c / 16.0 * uK, 1.0);
       }`);
-    this.mRay = pass({ tMap: { value: this.target.texture }, tDepth, uSun: { value: new Vector3() } }, /* glsl */ `
-      uniform sampler2D tMap, tDepth; uniform vec3 uSun; varying vec2 vUv;
+    // 湿路面、水面上的倒影：沿反射方向在深度图里一步步找，找到就取那里的颜色
+    this.mSsr = pass({ tMap: { value: this.target.texture }, tDepth, uCam: cam, uOff, uUp: { value: new Vector3() }, uEye: { value: new Matrix4() }, uTime: { value: 0 }, uRain: { value: 0 } }, /* glsl */ `
+      uniform sampler2D tMap; uniform vec3 uUp; uniform mat4 uEye; uniform float uTime, uRain; varying vec2 vUv;
+      ${DEPTH}
+      float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float n1(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        gl_FragColor = vec4(0.0);
+        float m = 1.0 - texture2D(tMap, vUv).a;
+        if (m < 0.03) return;
+        float z = viewZ(vUv);
+        if (z > 380.0) return;
+        vec3 p = viewPos(vUv, z), v = normalize(p);
+        vec2 w = (uEye * vec4(p, 1.0)).xz;
+        // 越像镜子越平；薄薄一层水膜的地方倒影被拉成竖条
+        float rough = mix(0.085, 0.006, smoothstep(0.4, 0.95, m));
+        float j = ign(gl_FragCoord.xy) - 0.5;
+        vec2 wave = (vec2(n1(w * 1.3 + uTime * 0.7), n1(w * 1.3 + 9.0 - uTime * 0.6)) - 0.5) * (0.012 + uRain * 0.02) * smoothstep(0.55, 0.95, m);
+        vec3 up = normalize(uUp + (inverse(uEye) * vec4(wave.x, 0.0, wave.y, 0.0)).xyz - v * j * rough);
+        vec3 r = reflect(v, up);
+        float face = clamp(dot(-v, uUp), 0.0, 1.0);
+        float fres = 0.06 + 0.94 * pow(1.0 - face, 3.6);
+        float s = max(0.05, z * 0.011), t = s * (1.0 + j * 0.6);
+        vec3 q = p;
+        float hit = 0.0;
+        vec2 uv = vUv;
+        for (int i = 0; i < 30; i++) {
+          vec3 a = q;
+          q = p + r * t;
+          if (q.z > -0.3) break;
+          uv = viewUv(q);
+          if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+          float d = -q.z - viewZ(uv);
+          if (d > 0.0) {
+            if (d < s * 2.2 + 0.4) {
+              vec3 b = q;
+              for (int k = 0; k < 5; k++) { vec3 c = (a + b) * 0.5; if (-c.z > viewZ(viewUv(c))) b = c; else a = c; }
+              uv = viewUv(b);
+              hit = 1.0;
+              break;
+            }
+          }
+          s *= 1.165; t += s;
+        }
+        if (hit < 0.5) return;
+        vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - uv);
+        // 照到的如果还是地面本身，不算
+        float k = fres * m * e.x * e.y * smoothstep(380.0, 200.0, z);
+        gl_FragColor = vec4(min(texture2D(tMap, uv).rgb, vec3(9.0)) * k, k);
+      }`);
+    this.mRay = pass({ tMap: { value: this.target.texture }, tDepth, uSun: { value: new Vector3() }, uTint: { value: new Vector3() } }, /* glsl */ `
+      uniform sampler2D tMap, tDepth; uniform vec3 uSun, uTint; varying vec2 vUv;
       void main() {
         vec2 st = (uSun.xy - vUv) / 26.0;
         vec2 p = vUv + st * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -145,13 +199,13 @@ export class Post {
           s += sky * exp(-dot(d, d) * 9.0) * k;
           k *= 0.965; p += st;
         }
-        gl_FragColor = vec4(vec3(1.0, 0.72, 0.42) * s / 26.0 * uSun.z, 1.0);
+        gl_FragColor = vec4(uTint * s / 26.0 * uSun.z, 1.0);
       }`);
     this.mMix = pass({
-      tMap: { value: this.target.texture }, tAo: { value: this.aoB.texture }, tBloom: { value: this.up[0].texture }, tRay: { value: this.ray.texture }, tDepth, uCam: cam, uPx: { value: new Vector2() },
-      uOn: { value: new Vector2() }, uSpeed: { value: 0 }, uHurt: { value: 0 }, uTime: { value: 0 }, uEye: { value: new Matrix4() }, uLamp: { value: new Vector4() }, uAxis: { value: new Vector4() },
+      tMap: { value: this.target.texture }, tAo: { value: this.aoB.texture }, tBloom: { value: this.up[0].texture }, tRay: { value: this.ray.texture }, tSsr: { value: this.ssr.texture }, tDepth, uCam: cam, uOff, uPx: { value: new Vector2() },
+      uOn: { value: new Vector2() }, uSpeed: { value: 0 }, uHurt: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, uMirror: { value: 0 },
     }, /* glsl */ `
-      uniform sampler2D tMap, tAo, tBloom, tRay; uniform vec2 uPx, uOn; uniform float uSpeed, uHurt, uTime; varying vec2 vUv; uniform mat4 uEye; uniform vec4 uLamp, uAxis;
+      uniform sampler2D tMap, tAo, tBloom, tRay, tSsr; uniform vec2 uPx, uOn; uniform float uSpeed, uHurt, uTime, uNight, uMirror; varying vec2 vUv;
       ${DEPTH}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
@@ -169,16 +223,10 @@ export class Post {
           for (int i = 1; i <= 6; i++) { vec2 q = vUv - c * k * (float(i) - j) / 6.0; s += texture2D(tMap, q).rgb; w += 1.0; }
           col = mix(col, s / w, smoothstep(0.0, 0.01, k));
         }
-        if (uLamp.w > 0.0) {
-          // 探照灯：用深度还原位置，落在光锥里的地方提亮
-          float z = viewZ(vUv);
-          if (z < 900.0) {
-            vec3 q = (uEye * vec4(viewPos(vUv, z), 1.0)).xyz - uLamp.xyz;
-            float d = length(q);
-            float e = acos(clamp(dot(q / d, uAxis.xyz), -1.0, 1.0)) / uAxis.w;
-            float k = smoothstep(1.0, 0.82, e) * (0.8 + 0.2 * smoothstep(0.75, 0.88, e)) * uLamp.w;
-            col += col * vec3(1.0, 0.98, 0.9) * k * mix(1.15, 0.45, smoothstep(0.25, 1.3, dot(col, vec3(0.3, 0.59, 0.11)))) + vec3(0.035, 0.035, 0.032) * k;
-          }
+        if (uMirror > 0.5) {
+          vec2 o = uPx * 1.6;
+          vec4 q = (texture2D(tSsr, vUv + vec2(o.x, o.y * 1.6)) + texture2D(tSsr, vUv + vec2(-o.x, o.y * 0.5)) + texture2D(tSsr, vUv + vec2(o.x, -o.y * 0.5)) + texture2D(tSsr, vUv - vec2(o.x, o.y * 1.6))) * 0.25;
+          col = col * (1.0 - q.a) + q.rgb;
         }
         if (uOn.x > 0.5) {
           float ao = texture2D(tAo, vUv).r;
@@ -189,7 +237,8 @@ export class Post {
           ao = mix(ao, 1.0, 0.7 * smoothstep(2.4, 1.1, viewZ(vUv)));
           col *= mix(vec3(ao), vec3(1.0), (1.0 - ao) * vec3(0.16, 0.1, 0.08));
         }
-        col += texture2D(tBloom, vUv).rgb * 0.17;
+        // 夜里灯光更抢眼，泛光重一些
+        col += texture2D(tBloom, vUv).rgb * mix(0.17, 0.27, uNight);
         if (uOn.y > 0.5) col += texture2D(tRay, vUv).rgb;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -197,7 +246,7 @@ export class Post {
         // 调色：暗部偏青、亮部偏暖，略加饱和
         float y = dot(g, vec3(0.2126, 0.7152, 0.0722));
         g = mix(vec3(y), g, 1.1 - uHurt * 0.75);
-        g = mix(g * vec3(0.965, 1.0, 1.045), g * vec3(1.025, 1.0, 0.965), smoothstep(0.04, 0.6, y));
+        g = mix(g * mix(vec3(0.965, 1.0, 1.045), vec3(0.9, 0.98, 1.13), uNight), g * vec3(1.025, 1.0, 0.965), smoothstep(0.04, 0.6, y));
         g *= 1.0 - smoothstep(0.16, 0.62, edge) * (0.24 + uHurt * 0.3);
         gl_FragColor.rgb = max(g, 0.0);
         #include <colorspace_fragment>
@@ -209,6 +258,8 @@ export class Post {
     this.stage.add(this.quad);
   }
 
+  /** 有没有湿路面、水面要映出倒影 */
+  mirror = true;
   setSize(w: number, h: number) {
     if (this.size.x === w && this.size.y === h) return;
     this.size.set(w, h);
@@ -218,6 +269,7 @@ export class Post {
     this.aoA.setSize(hw, hh);
     this.aoB.setSize(hw, hh);
     this.ray.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2));
+    this.ssr.setSize(hw, hh);
     this.down.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
     this.up.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
   }
@@ -236,6 +288,7 @@ export class Post {
     r.shadowMap.autoUpdate = false;
     const e = cam.projectionMatrix.elements;
     this.cam.set(cam.near, cam.far, 1 / e[0], 1 / e[5]);
+    this.off.set(e[8], e[9]);
     const { opts, size } = this;
     if (opts.ao) {
       this.mAo.uniforms.uPx.value.set(1 / size.x, 1 / size.y).multiplyScalar(1.5);
@@ -262,17 +315,26 @@ export class Post {
       this.blit(r, this.mUp, this.up[i]);
       src = this.up[i];
     }
+    if (this.mirror) {
+      const q = this.mSsr.uniforms;
+      const m = cam.matrixWorldInverse.elements;
+      q.uUp.value.set(m[4], m[5], m[6]);
+      q.uEye.value.copy(cam.matrixWorld);
+      q.uTime.value = look.time % 97;
+      q.uRain.value = AIR.k.y;
+      this.blit(r, this.mSsr, this.ssr);
+    }
     // 太阳在画面附近时才有光束
     let rays = 0;
-    if (opts.rays) {
-      this.sun.copy(SUN_DIR).multiplyScalar(1000).add(cam.position);
+    if (opts.rays && look.rays > 0.02) {
+      this.sun.copy(look.solar).multiplyScalar(1000).add(cam.position);
       const front = this.sun.clone().sub(cam.position).dot(cam.getWorldDirection(new Vector3())) > 0;
       this.sun.applyMatrix4(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       const x = this.sun.x * 0.5 + 0.5;
       const y = this.sun.y * 0.5 + 0.5;
       const off = Math.max(0, Math.abs(this.sun.x) - 1, Math.abs(this.sun.y) - 1);
-      rays = front ? Math.max(0, 1 - off / 0.8) : 0;
-      if (rays > 0) { this.mRay.uniforms.uSun.value.set(x, y, rays * 0.95); this.blit(r, this.mRay, this.ray); }
+      rays = front ? Math.max(0, 1 - off / 0.8) * look.rays : 0;
+      if (rays > 0) { this.mRay.uniforms.uSun.value.set(x, y, rays * 0.95); this.mRay.uniforms.uTint.value.set(1, 0.72 * Math.min(1.25, AIR.beam.y / Math.max(0.01, AIR.beam.x)), 0.42 * Math.min(1.9, AIR.beam.z / Math.max(0.01, AIR.beam.x))); this.blit(r, this.mRay, this.ray); }
     }
     const u = this.mMix.uniforms;
     u.uOn.value.set(opts.ao ? 1 : 0, rays > 0 ? 1 : 0);
@@ -280,20 +342,15 @@ export class Post {
     u.uSpeed.value = look.speed;
     u.uHurt.value = look.hurt;
     u.uTime.value = look.time % 97;
-    const s = look.spot;
-    if (s) {
-      const d = s.from.distanceTo(s.to);
-      u.uEye.value.copy(cam.matrixWorld);
-      u.uLamp.value.set(s.from.x, s.from.y, s.from.z, s.k);
-      u.uAxis.value.set((s.to.x - s.from.x) / d, (s.to.y - s.from.y) / d, (s.to.z - s.from.z) / d, Math.atan(s.r / d));
-    } else u.uLamp.value.w = 0;
+    u.uNight.value = look.night;
+    u.uMirror.value = this.mirror ? 1 : 0;
     this.blit(r, this.mMix, null);
     r.shadowMap.autoUpdate = shadows;
   }
   dispose() {
-    for (const t of [this.target, this.aoA, this.aoB, this.ray, ...this.down, ...this.up]) t.dispose();
+    for (const t of [this.target, this.aoA, this.aoB, this.ray, this.ssr, ...this.down, ...this.up]) t.dispose();
     this.target.depthTexture?.dispose();
-    for (const m of [this.mAo, this.mBlur, this.mDown, this.mUp, this.mRay, this.mMix]) m.dispose();
+    for (const m of [this.mAo, this.mBlur, this.mDown, this.mUp, this.mRay, this.mSsr, this.mMix]) m.dispose();
     this.quad.geometry.dispose();
   }
 }

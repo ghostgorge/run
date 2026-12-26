@@ -24,6 +24,7 @@ export class Breakables {
   private readonly blockers = new Map<Prop, Collider>();
   private timer = 0;
   onBreak: (prop: Prop, speed: number, at: Vector3, by: VehiclePhysics) => void = () => undefined;
+  onRestore: (prop: Prop) => void = () => undefined;
 
   constructor(private readonly physics: Physics, props: Prop[]) {
     for (const p of props) {
@@ -124,6 +125,7 @@ export class Breakables {
     const q = yawQuat(p.yaw);
     _q.set(q.x, q.y, q.z, q.w);
     this.write(p, p.x, p.y, p.z);
+    this.onRestore(p);
   }
 
   /** 每帧：把刚体姿态写回实例矩阵 */

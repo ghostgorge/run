@@ -738,6 +738,26 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
   return model;
 }
 
+/** 一侧车灯（x>0）的中心位置 */
+export interface LampSpots { head: { x: number; y: number; z: number }; tail: { x: number; y: number; z: number } }
+const spots = new Map<string, LampSpots>();
+const middle = (g: Geo[]) => {
+  let x = 0; let y = 0; let z = 0; let n = 0;
+  for (const { pos } of g) for (let i = 0; i < pos.length; i += 3) if (pos[i] >= 0) { x += pos[i]; y += pos[i + 1]; z += pos[i + 2]; n++; }
+  return n ? { x: x / n, y: y / n, z: z / n } : null;
+};
+export function lampSpots(spec: VehicleSpec): LampSpots {
+  const key = spec.shape ?? spec.id;
+  let s = spots.get(key);
+  if (!s) {
+    const list = spec.bike ? [buildBike(spec)].flatMap((b) => [b.parts, b.fork]) : (({ parts }) => [parts])(buildCar(spec, SHAPES[key]!));
+    const z = spec.length / 2;
+    spots.set(key, (s = { head: middle(list.map((p) => p.head)) ?? { x: spec.width * 0.36, y: 0.65, z }, tail: middle(list.map((p) => p.tail)) ?? { x: spec.width * 0.36, y: 0.75, z: -z } }));
+    if (spec.bike) s.head.x = s.tail.x = 0;
+  }
+  return s;
+}
+
 /** 实例化绘制用的合并几何：路边停车、车流与警车共用 */
 export function fleetGeometry(spec: VehicleSpec) {
   const sh = SHAPES[spec.shape ?? spec.id]!;
@@ -748,12 +768,14 @@ export function fleetGeometry(spec: VehicleSpec) {
   const tail = new Geo();
   for (const p of [parts, cab]) {
     append(paint, p.paint); append(glass, p.glass); append(detail, p.trim); append(detail, p.metal); append(tail, p.tail);
-    detail.add(p.head.geometry(), rgb(0xdfe6ea));
+    // 大于 1 的颜色夜里自己发光
+    detail.add(p.head.geometry(), [4.2, 3.9, 3.3]);
   }
   const { b, c, roof } = sh.cab;
   return {
     paint: paint.geometry(), detail: detail.geometry(), glass: glass.geometry(), tail: tail.geometry(), wheel: wheelGeometry(spec),
     decal: decal.idx.length ? decal.geometry() : null,
+    lamps: lampSpots(spec),
     /** 警灯位置 */
     beacon: { y: roof + 0.1, z: (b + c) / 2 + 0.1, x: spec.width * 0.17 },
   };

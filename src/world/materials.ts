@@ -1,6 +1,7 @@
 import { CanvasTexture, Color, type MeshStandardMaterial, type Texture } from 'three';
 import { canvas, texture } from './textures';
 import { fbm, makeRng } from '../core/math';
+import { AIR_PARS } from './air';
 
 /** 给现成材质加细节：法线贴图、世界坐标的微表面、窗户里能看见的房间 */
 
@@ -65,12 +66,24 @@ const WORLD = /* glsl */ `
   vec3 wPos = cameraPosition + wView;`;
 
 /** 表面颗粒：近看有砂粒感和起伏，远看有深浅斑驳。gloss 为车轮磨亮的程度 */
-export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: number; blotch?: number; gloss?: number } = {}) {
-  const { scale = 1.4, bump = 0.5, blotch = 0.3, gloss = 0 } = o;
+export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: number; blotch?: number; gloss?: number; /** 积水有多少，0 为只变深不反光 */ pool?: number } = {}) {
+  const { scale = 1.4, bump = 0.5, blotch = 0.3, gloss = 0, pool = 0 } = o;
   patch(m, (s) => {
     s.uniforms.uGrit = { value: gritTexture() };
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit;\nvec3 gritN;')
+      .replace('#include <common>', /* glsl */ `#include <common>
+        ${AIR_PARS}
+        uniform sampler2D uGrit;
+        vec3 gritN; float wetK = 0.0, poolK = 0.0, rippleK = 0.0; vec2 poolP;
+        vec2 rh2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+        // 雨点打出的一圈圈涟漪
+        vec2 ripple(vec2 p, float t) {
+          vec2 i = floor(p), f = fract(p) - 0.5, h = rh2(i);
+          float k = fract(t + h.x);
+          vec2 q = f - (rh2(i + floor(t + h.x) * 7.7) - 0.5) * 0.45;
+          float d = length(q), w = d - k * 0.42;
+          return q / max(d, 1e-3) * sin(w * 46.0) * smoothstep(0.09, 0.0, abs(w)) * (1.0 - k);
+        }`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         {
           ${WORLD}
@@ -82,15 +95,47 @@ export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: num
           float nearK = 1.0 / (1.0 + length(vViewPosition) * 0.07);
           gritN = vec3((g1.xy - 0.5) * ${(bump * 2).toFixed(2)} * nearK + (g2.xy - 0.5) * ${(bump * 0.7).toFixed(2)} * nearK, 0.0);
           diffuseColor.rgb *= 1.0 + ((g2.z - 0.5) * 0.9 + (g3.z - 0.5) * 1.3) * ${blotch.toFixed(2)} + (g1.x - 0.5) * 0.5 * nearK;
+          if (airK.x > 0.01) {
+            wetK = airK.x * mix(0.4, 1.0, smoothstep(0.2, 0.9, an.y));
+            ${pool > 0 ? `
+            // 低洼处积水：斑驳贴图当作高低，湿得越久水面越大
+            float low = g3.z * 0.62 + g2.z * 0.38 + (g1.z - 0.5) * 0.05;
+            float th = mix(0.2, 0.505, airK.x * ${pool.toFixed(2)});
+            poolK = smoothstep(th + 0.035, th - 0.03, low) * smoothstep(0.985, 0.999, an.y) * airK.x;
+            poolP = wPos.xz;
+            rippleK = airK.y * poolK * smoothstep(38.0, 12.0, length(vViewPosition));` : ''}
+            diffuseColor.rgb *= mix(1.0, ${pool > 0 ? '0.6' : '0.74'}, wetK) * mix(1.0, 0.7, poolK);
+            gritN *= 1.0 - 0.45 * wetK - 0.5 * poolK;
+          }
         }`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor - ${gloss.toFixed(2)} * (1.0 - clamp(diffuseColor.g * 3.4, 0.0, 1.0)), 0.05, 1.0);`)
+        roughnessFactor = clamp(roughnessFactor - ${gloss.toFixed(2)} * (1.0 - clamp(diffuseColor.g * 3.4, 0.0, 1.0)), 0.05, 1.0);
+        roughnessFactor = mix(mix(roughnessFactor, ${pool > 0 ? '0.3' : '0.62'}, wetK), 0.035, poolK);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {
           vec3 ax = abs(normal.y) < 0.99 ? normalize(cross(vec3(0.0, 1.0, 0.0), normal)) : vec3(1.0, 0.0, 0.0);
           normal = normalize(normal + ax * gritN.x + cross(normal, ax) * gritN.y);
+          if (rippleK > 0.02) {
+            vec2 r = (ripple(poolP * 2.1, airT.x * 1.3) + ripple(poolP * 3.4 + 5.3, airT.x * 1.7 + 0.4)) * rippleK * 0.34;
+            normal = normalize(normal + (viewMatrix * vec4(r.x, 0.0, r.y, 0.0)).xyz);
+          }
         }`);
-  }, `weather${scale}${bump}${blotch}${gloss}`);
+    // 透明通道记下这里有多像镜子，后期据此补上屏幕里的倒影
+    if (pool > 0) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 1.0 - airT.w * clamp(wetK * 0.42 + poolK * 0.55, 0.0, 0.97);');
+  }, `weather${scale}${bump}${blotch}${gloss}${pool}`);
+  return m;
+}
+
+/** 颜色大于 1 的顶点是灯：夜里自己发光，白天和普通塑料一样 */
+export function lit(m: MeshStandardMaterial, day = 0, each = false) {
+  patch(m, (s) => {
+    // each：每个实例各自开关（aOn）
+    if (each) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aOn;\nvarying float vOn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOn = aOn;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\n${AIR_PARS}\nvec3 lampC = vec3(0.0);${each ? '\nvarying float vOn;' : ''}`)
+      .replace('#include <color_fragment>', `lampC = max(vColor.rgb - 1.0, 0.0);\n#include <color_fragment>\ndiffuseColor.rgb = min(diffuseColor.rgb, 1.0);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += lampC * max(airT.z, ${day.toFixed(2)})${each ? ' * vOn' : ''};`);
+  }, `lit${day}${each}`);
   return m;
 }
 
@@ -103,6 +148,7 @@ export function rooms(m: MeshStandardMaterial, kind: 'flat' | 'shop' | 'tower') 
   patch(m, (s) => {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
+        ${AIR_PARS}
         float rh(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         vec3 glowTex = texture2D(emissiveMap, vEmissiveMapUv).rgb;
@@ -126,7 +172,7 @@ export function rooms(m: MeshStandardMaterial, kind: 'flat' | 'shop' | 'tower') 
           float th = min(tt.x, min(tt.y, tt.z));
           vec3 hp = ro + rd * th;
           float h1 = rh(id), h2 = rh(id + 7.3), h3 = rh(id + 19.1);
-          float lit = ${shop ? '0.75 + 0.35 * h2' : 'step(0.5, max(glowTex.r, glowTex.g))'};
+          float lit = ${shop ? '0.75 + 0.35 * h2' : 'max(step(0.5, max(glowTex.r, glowTex.g)), step(1.0 - airK.z * ' + (kind === 'tower' ? '0.3' : '0.4') + ', rh(id + 31.7)))'};
           vec3 wall = ${shop ? 'mix(vec3(0.42, 0.31, 0.21), vec3(0.38, 0.41, 0.4), h1)' : 'mix(vec3(0.5, 0.44, 0.36), vec3(0.42, 0.46, 0.48), h1) * mix(0.75, 1.15, h3)'};
           vec3 col = wall;
           float depthK = (1.0 - hp.z / size.z * 0.55) * (0.72 + 0.28 * smoothstep(0.0, 0.5, min(hp.x, size.x - hp.x))) * (0.75 + 0.25 * smoothstep(0.0, 0.6, hp.y));
@@ -157,15 +203,15 @@ export function rooms(m: MeshStandardMaterial, kind: 'flat' | 'shop' | 'tower') 
           if (ct < th && cp.y < 1.05 && cp.y > 0.0 && abs(cp.x - size.x * 0.5) < 1.3) { col = mix(vec3(0.36, 0.2, 0.1), vec3(0.5, 0.48, 0.44), h3) * (0.7 + 0.3 * step(0.95, cp.y)); depthK = 0.85; }` : ''}
           // 白天从外面看，屋里比街上暗
           vec3 warm = mix(vec3(1.0, 0.82, 0.58), vec3(0.92, 0.96, 1.0), step(0.75, h3) * ${shop ? '1.0' : '0.4'});
-          col *= mix(vec3(${kind === 'tower' ? '0.05, 0.07, 0.09' : '0.1, 0.105, 0.11'}), warm * ${shop ? '0.95' : '0.85'}, lit) * depthK;
+          col *= mix(vec3(${kind === 'tower' ? '0.05, 0.07, 0.09' : '0.1, 0.105, 0.11'}) * airSky, warm * ${shop ? '0.95' : '0.85'} * (1.0 + airK.z * ${shop ? '0.5' : '0.35'}), lit) * depthK;
           float cosv = clamp(-dot(vd, wn), 0.0, 1.0);
           float fr = 0.04 + 0.96 * pow(1.0 - cosv, 5.0);
           ${kind === 'tower' ? 'col *= mix(0.25, 1.0, lit); fr = max(fr, 0.55);' : ''}
           // 窗帘盖住一部分
           float curtain = ${shop ? '0.0' : 'step(texture2D(roughnessMap, vRoughnessMapUv).r, 0.8)'};
-          totalEmissiveRadiance = mix(col, diffuseColor.rgb * (0.12 + lit * 0.6), curtain) * (1.0 - fr) * emissive.r;
+          totalEmissiveRadiance = mix(col, diffuseColor.rgb * (0.12 * airSky + lit * 0.6 * warm), curtain) * (1.0 - fr) * emissive.r;
           // 玻璃本身只有反射：按金属处理，反射率约两成
-          ${kind === 'tower' ? 'diffuseColor.rgb *= vec3(0.62, 0.72, 0.82); totalEmissiveRadiance += vec3(0.03, 0.045, 0.058) * (0.5 - 0.5 * vd.y);' : 'metalnessFactor = 1.0; diffuseColor.rgb = mix(vec3(0.17, 0.21, 0.26), diffuseColor.rgb * 0.5, curtain);'}
+          ${kind === 'tower' ? 'diffuseColor.rgb *= vec3(0.62, 0.72, 0.82); totalEmissiveRadiance += vec3(0.03, 0.045, 0.058) * airSky * (0.5 - 0.5 * vd.y);' : 'metalnessFactor = 1.0; diffuseColor.rgb = mix(vec3(0.17, 0.21, 0.26), diffuseColor.rgb * 0.5, curtain);'}
           glassK = 1.0;
         } else totalEmissiveRadiance *= ${shop ? 'glowTex' : '0.0'};`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (texture2D(roughnessMap, vRoughnessMapUv).r > 0.5) normal = normalize(mix(nonPerturbedNormal, normal, 0.18));');

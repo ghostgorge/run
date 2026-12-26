@@ -24,7 +24,7 @@ export class ParkedCars {
       const variant = pick(r, MIX);
       const spec = VARIANTS[variant];
       this.cars.push({
-        variant, spec, body: carBody(this.physics, spec, s), color: new Color(pick(r, spec.colors)), home: s, moved: false,
+        variant, spec, dark: true, body: carBody(this.physics, spec, s), color: new Color(pick(r, spec.colors)), home: s, moved: false,
         pos: new Vector3(s.x, s.y, s.z), rot: new Quaternion().copy(yawQuat(s.yaw) as Quaternion),
       });
     }

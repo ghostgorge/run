@@ -10,6 +10,7 @@ import type { Footprints } from './footprints';
 import type { Field } from './fields';
 import type { Canopy } from '../air/AirUnit';
 import { type TreeType, treeGeometry, tuftOf } from './foliage';
+import { type Lamp, LAMP_TINT } from './nightmap';
 import { isPark, PARK, PARK_LAKE } from './textures';
 
 const t = (hex: number, k = 1): RGB => { const c = rgb(hex); return [c[0] * k, c[1] * k, c[2] * k]; };
@@ -47,7 +48,8 @@ export function propGeometry(type: PropType): BufferGeometry {
       g.cyl(0, 0.5, 0, 0.09, 0.06, 7.1, 8, steel);
       g.beam([0, 7.5, 0], [0, 7.9, 1.9], 0.09, 0.09, steel);
       g.box(0, 7.82, 1.95, 0.3, 0.12, 0.8, 0, t(0x3f444a), { bottom: true });
-      g.box(0, 7.79, 1.95, 0.24, 0.03, 0.68, 0, [2.4, 1.9, 1.2], { bottom: true });
+      // 颜色大于 1 的顶点夜里会自己发光
+      g.box(0, 7.79, 1.95, 0.24, 0.03, 0.68, 0, [4, 3.1, 2], { bottom: true });
       break;
     case 'signal':
       g.cyl(0, 0, 0, 0.13, 0.1, 6, 8, steel);
@@ -123,6 +125,9 @@ export interface PropsOut {
   bushes: { x: number; z: number; r: number }[];
   boxes: BoxCollider[];
   parked: ParkedSpot[];
+  /** 固定的灯；前面几盏与 lampOf 里的路灯一一对应 */
+  lamps: Lamp[];
+  lampOf: Map<Prop, number>;
   update(camera: Vector3, time: number, dt: number): void;
 }
 interface TreeChunk { x: number; z: number; r: number; near: InstancedMesh; far: InstancedMesh }
@@ -151,7 +156,9 @@ export function buildProps(
     treeList.push({ type, x, y: y - 0.12, z, s, yaw: r() * 6.28, c: new Color(pick(r, TINTS[type])).multiplyScalar(range(r, 0.85, 1.12)) });
     if (solid && type !== 'bush') trees.push({ x, y: y + 2, z, r: 0.28 * s, hh: 2.6 });
   };
-  const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => props.push({ type, x, y, z, yaw, index: -1 });
+  const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => { const p: Prop = { type, x, y, z, yaw, index: -1 }; props.push(p); return p; };
+  const lamps: Lamp[] = [];
+  const lampOf = new Map<Prop, number>();
 
   // ───────── 沿街：路灯、行道树、街具、停车 ─────────
   const parked: ParkedSpot[] = [];
@@ -168,7 +175,10 @@ export function buildProps(
           }
         };
         const bridgeAt = (s: number) => net.sampleAt(road, s).bridge;
-        along(30, 5 + (side > 0 ? 0 : 15), (x, y, z, face) => prop('lamp', x, y, z, face), half + 0.5);
+        along(30, 5 + (side > 0 ? 0 : 15), (x, y, z, face) => {
+          lampOf.set(prop('lamp', x, y, z, face), lamps.length);
+          lamps.push({ x: x + Math.sin(face) * 1.95, y, z: z + Math.cos(face) * 1.95, h: 7.7, color: kind === 'avenue' ? LAMP_TINT.city : LAMP_TINT.old, r: 24, glow: 1 });
+        }, half + 0.5);
         if (kind !== 'lane') {
           along(kind === 'avenue' ? 13 : 18, 12, (x, y, z, _f, s) => {
             if (!bridgeAt(s) && r() < 0.86) plant('broad', x, z, y, range(r, 0.72, 0.95));
@@ -200,6 +210,8 @@ export function buildProps(
         for (const k of [1, -1]) {
           g.beam([p.x, p.y + 10.8, p.z], [p.x + q.x * 3 * k, p.y + 11.4, p.z + q.z * 3 * k], 0.1, 0.1, t(0x6c7278));
           g.box(p.x + q.x * 3.2 * k, p.y + 11.35, p.z + q.z * 3.2 * k, 0.36, 0.14, 1, Math.atan2(q.x, q.z), t(0x44494f), { bottom: true });
+          g.box(p.x + q.x * 3.2 * k, p.y + 11.32, p.z + q.z * 3.2 * k, 0.28, 0.03, 0.84, Math.atan2(q.x, q.z), [3.6, 3.1, 2.4], { bottom: true });
+          lamps.push({ x: p.x + q.x * 3.6 * k, y: p.y, z: p.z + q.z * 3.6 * k, h: 11.2, color: LAMP_TINT.road, r: 31, glow: 1.25 });
         }
       }
     }
@@ -533,7 +545,7 @@ export function buildProps(
   }
 
   return {
-    group, props, trees, boxes, parked, bushes: treeList.filter((q) => q.type === 'bush').map((q) => ({ x: q.x, z: q.z, r: 1.15 * q.s })),
+    group, props, trees, boxes, parked, lamps, lampOf, bushes: treeList.filter((q) => q.type === 'bush').map((q) => ({ x: q.x, z: q.z, r: 1.15 * q.s })),
     crowns: treeList.filter((q) => q.type !== 'bush').map((q) => { const [r, y, h] = CROWN[q.type as keyof typeof CROWN]; return { x: q.x, z: q.z, r: r * q.s, y: q.y + y * q.s, h: h * q.s }; }),
     update(cam, time, dt) {
       for (const c of treeChunks) {

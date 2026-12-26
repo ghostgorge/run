@@ -4,6 +4,7 @@ import { CITY_Y, riverX } from './layout';
 import { type Road, type RoadNetwork, rightOf } from './network';
 import type { Terrain } from './terrain';
 import { Footprints } from './footprints';
+import { type Lamp, LAMP_TINT } from './nightmap';
 import { isPark } from './textures';
 
 type V3 = [number, number, number];
@@ -11,7 +12,7 @@ const BAY = 3.2;
 const FLOOR = 3.3;
 const SHOP_H = 4;
 
-export interface BuildingOut { boxes: BoxCollider[]; cyls: CylCollider[]; feet: Footprints; stadium: { x: number; z: number }; tower: { x: number; z: number } }
+export interface BuildingOut { boxes: BoxCollider[]; cyls: CylCollider[]; feet: Footprints; stadium: { x: number; z: number }; tower: { x: number; z: number }; /** 店里漏到街上的光 */ lamps: Lamp[] }
 
 const tint = (hex: number, k = 1): RGB => { const c = rgb(hex); return [c[0] * k, c[1] * k, c[2] * k]; };
 const ROOF = [0x8f8b84, 0xa39c90, 0x7d7a76, 0x9a8f80, 0x7a8288].map((c) => tint(c));
@@ -134,6 +135,7 @@ class Builder {
       g.quad(q0, q1, q2, q3, [u, v + 0.004, u + n / 8, v + 0.004, u + n / 8, v + 0.496, u, v + 0.496]);
     };
     const h = SHOP_H;
+    for (let i = 0, n = Math.max(1, Math.round(w / 9)); i < n; i++) { const q = p(-a + ((i + 0.5) * w) / n, 0, b + 1.3); this.out.lamps.push({ x: q[0], y: q[1], z: q[2], h: 2.1, color: LAMP_TINT.shop, r: 8.5, glow: 0 }); }
     f(p(-a, 0, b), p(a, 0, b), p(a, h, b), p(-a, h, b), w);
     f(p(a, 0, -b), p(-a, 0, -b), p(-a, h, -b), p(a, h, -b), w);
     f(p(a, 0, b), p(a, 0, -b), p(a, h, -b), p(a, h, b), d);
@@ -212,7 +214,7 @@ class Builder {
 }
 
 export function buildBuildings(net: RoadNetwork, terrain: Terrain, batch: Batcher, near = batch): BuildingOut {
-  const out: BuildingOut = { boxes: [], cyls: [], feet: new Footprints(), stadium: { x: -84, z: 226 }, tower: { x: -96, z: 78 } };
+  const out: BuildingOut = { boxes: [], cyls: [], feet: new Footprints(), stadium: { x: -84, z: 226 }, tower: { x: -96, z: 78 }, lamps: [] };
   const r = makeRng(7);
   const b = new Builder(batch, near, out, r);
   const y0 = CITY_Y + 0.15;

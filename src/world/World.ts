@@ -8,7 +8,9 @@ import { makeFields } from './fields';
 import { foliageMaterial, Grass, wind } from './foliage';
 import { ROAD_SPECS, type RoadKind, WORLD_HALF } from './layout';
 import { RoadNetwork } from './network';
-import { normalFrom, rooms, weather } from './materials';
+import { lit, normalFrom, rooms, weather } from './materials';
+import { AIR } from './air';
+import { NightMap } from './nightmap';
 import { buildProps, type ParkedSpot, type Prop, type PropsOut } from './props';
 import { buildRoadMeshes, type RoadColliders } from './roadMesh';
 import { CELL, GRID, Terrain } from './terrain';
@@ -34,6 +36,10 @@ export class World {
   groundCanvas!: HTMLCanvasElement;
   feet!: ReturnType<typeof buildBuildings>['feet'];
   private propsOut!: PropsOut;
+  night!: NightMap;
+  private lampOf = new Map<Prop, number>();
+  /** 夜里要点亮的材质：白天与夜里的发光强度 */
+  private readonly signs: [MeshStandardMaterial, number, number][] = [];
   private readonly textures: Texture[] = [];
 
   async build(progress: (p: number, label: string) => void) {
@@ -66,6 +72,9 @@ export class World {
     this.parked = p.parked;
     this.bushes = p.bushes;
     this.canopies = canopyIndex(p.crowns);
+    this.night = new NightMap((x, z) => this.terrain.height(x, z), [...p.lamps, ...b.lamps]);
+    this.lampOf = p.lampOf;
+    this.group.add(this.night.mesh);
     progress(0.76, '整理场景');
     await pause();
     this.group.add(this.terrainMesh(mats.ground));
@@ -86,7 +95,10 @@ export class World {
       q.mesh.castShadow = d < 45 * this.reach;
     }
     this.grass?.update(camera);
+    for (const [m, day, dark] of this.signs) m.emissiveIntensity = day + (dark - day) * AIR.t.z;
   }
+  /** 路灯被撞倒或立回来 */
+  lampSwitch(p: Prop, on: boolean) { const i = this.lampOf.get(p); if (i !== undefined) this.night.set(i, on); }
   /** 立面小构件：远了不画 */
   private readonly dress: { mesh: Mesh; x: number; z: number; r: number }[] = [];
   /** 细节距离的倍率 */
@@ -133,24 +145,25 @@ export class World {
     const roof = tileTexture();
     const mats: Record<string, Material> = {
       ground: groundMat,
-      asphalt: weather(std(asphaltTexture(), 0.92), { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28 }),
+      asphalt: weather(std(asphaltTexture(), 0.92), { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28, pool: 1 }),
       dirtPlain: std(dirtTexture(), 1),
-      sidewalk: weather(std(walk.map, 0.94, { normalMap: normalFrom(walk.relief, 2.2) }), { scale: 0.8, bump: 0.25, blotch: 0.3 }),
+      sidewalk: weather(std(walk.map, 0.94, { normalMap: normalFrom(walk.relief, 2.2) }), { scale: 0.8, bump: 0.25, blotch: 0.3, pool: 0.8 }),
       concrete: weather(std(concreteTexture(), 0.93), { scale: 1.3, bump: 0.45, blotch: 0.3 }),
       marking: std(null, 0.8, { color: new Color(0xe9e6da), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-      metal: std(null, 0.48, { metalness: 0.45 }),
+      metal: lit(std(null, 0.48, { metalness: 0.45 })),
       painted: std(null, 0.62),
       lantern: std(null, 0.6, { color: new Color(0xd03a22), emissive: new Color(0xff3a14), emissiveIntensity: 0.9 }),
       tile: std(roof.map, 0.86, { normalMap: normalFrom(roof.relief, 3) }),
       billboard: std(billboardTexture(), 0.55, { emissive: new Color(0xffffff), emissiveIntensity: 0.12 }),
       roadsign: std(roadSignTexture(), 0.5),
       foliage: foliageMaterial(),
-      prop: std(null, 0.62),
+      prop: lit(std(null, 0.62)),
       shop: facade(shopTexture(), 'shop', 1),
       blade: std(blade, 0.5, { emissive: new Color(0xffffff), emissiveMap: blade, emissiveIntensity: 0.55 }),
     };
+    this.signs.push([mats.lantern as MeshStandardMaterial, 0.9, 2.6], [mats.billboard as MeshStandardMaterial, 0.12, 0.95], [mats.blade as MeshStandardMaterial, 0.55, 2.1]);
     (mats.billboard as MeshStandardMaterial).emissiveMap = (mats.billboard as MeshStandardMaterial).map;
-    for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = weather(std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9), k === 'dirt' ? { scale: 1.6, bump: 0.9, blotch: 0.3 } : { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28 });
+    for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = weather(std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9), k === 'dirt' ? { scale: 1.6, bump: 0.9, blotch: 0.3 } : { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28, pool: 1 });
     for (const s of ['glass', 'office', 'resid', 'brick', 'plaster', 'metal'] as const) mats[`facade_${s}`] = facade(facadeTexture(s), s === 'glass' ? 'tower' : s === 'metal' ? 'none' : 'flat');
     return mats;
   }

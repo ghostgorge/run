@@ -65,6 +65,8 @@ export class Player implements Suspect {
   private pushing = 0;
   private wet = false;
   private kick = 0;
+  /** 夜色和雨雾让人更难被看见（倍率） */
+  shade = 1;
   /** 沿墙边探身的方向：1 左 -1 右 0 不探 */
   peek = 0;
 
@@ -86,7 +88,7 @@ export class Player implements Suspect {
     if (this.hidden) e *= 0.14;
     else if (this.blended && v < 4.5 && this.raise < 0.2) e *= 0.5;
     if (this.raise > 0.5) e = Math.max(e, 0.9);
-    return e;
+    return e * this.shade;
   }
 
   /** 下车或出生：放到某处 */

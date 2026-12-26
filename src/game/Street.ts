@@ -386,6 +386,7 @@ export class Street {
     const h = trace(g.physics, from, dir, 160, this.on ? [player.walker] : [], {});
     this.tracers.add(from, h.at, false);
     g.glows.add(from.x, from.y, from.z, 1.2, 2.2, 1.35, 0.5);
+    g.lights.flash(from.x, from.y, from.z, 5, 3.2, 1.3, 14, 0.07);
     g.audio.shot(WEAPONS.shotgun.sound, 0.5, 0);
     if (h.kind === 'person') { player.hurt(h.head ? 46 : 32, from); g.fx.puff(h.at, 0.5); } else if (h.kind === 'world') { g.fx.chips(h.at, h.normal); if (this.on && h.at.distanceTo(player.pos) < 3) g.audio.whiz(); } else if (h.kind === 'body') {
       g.fx.sparks(h.at, _v.set(0, 0, 0), 2);
@@ -528,7 +529,7 @@ export class Street {
     for (const c of this.crowd.list) people.draw(c.walker, c.outfit, null, this.crowd.pose(c), alpha, dt, see(c.walker.pos));
     people.end();
     for (const f of [...this.flashes]) {
-      if (people.muzzle(f.w, f.reach, _v)) { g.glows.add(_v.x, _v.y, _v.z, 0.42 + Math.random() * 0.2, 2.2, 1.35, 0.5); }
+      if (people.muzzle(f.w, f.reach, _v)) { g.glows.add(_v.x, _v.y, _v.z, 0.42 + Math.random() * 0.2, 2.2, 1.35, 0.5); g.lights.point(_v.x, _v.y, _v.z, 5, 3.2, 1.3, 13, 15); }
       if ((f.t -= dt) <= 0) this.flashes.splice(this.flashes.indexOf(f), 1);
     }
     this.drops();

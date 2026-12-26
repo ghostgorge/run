@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, Color, DataTexture, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshBasicMaterial, NormalBlending, ShaderMaterial, Vector3,
 } from 'three';
 import { clamp01 } from '../core/math';
+import { airUniforms } from '../world/air';
 import type { Surface } from '../core/physics';
 import type { VehiclePhysics, Wheel } from '../vehicle/VehiclePhysics';
 
@@ -92,12 +93,18 @@ class Particles {
     this.geo.instanceCount = 0;
     this.mesh = new Mesh(this.geo, new ShaderMaterial({
       transparent: true, depthWrite: false, blending: NormalBlending,
-      uniforms: { uMap: { value: puffTexture() } },
+      uniforms: { ...airUniforms(), uMap: { value: puffTexture() } },
       vertexShader: `
         attribute vec4 iPos; attribute vec4 iCol; attribute vec4 iDir;
+        uniform vec3 airBeam, airSky; uniform vec4 airT; uniform sampler2D airMap[2];
         varying vec2 vUv; varying vec4 vCol;
         void main() {
           vUv = position.xy * 0.5 + 0.5; vCol = iCol;
+          // 烟尘跟着天色变暗，火花（大于 1 的颜色）自己发光
+          if (max(iCol.r, iCol.g) <= 1.01) {
+            vec4 c0 = textureLod(airMap[0], iPos.xz * 0.000446429 + 0.5, 0.0);
+            vCol.rgb *= airSky * 0.62 + airBeam * 0.38 + c0.rgb * c0.rgb * airT.z * 1.3 + airT.y * 0.6;
+          }
           vec4 c = viewMatrix * vec4(iPos.xyz, 1.0);
           vec2 p = position.xy;
           if (iDir.w > 0.0) {

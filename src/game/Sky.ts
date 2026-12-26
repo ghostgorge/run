@@ -9,7 +9,7 @@ import { type Beat, Desk, type Facts } from '../news/Desk';
 import { LiveView } from '../news/LiveView';
 import { Voice } from '../news/Voice';
 import { heading } from '../police/Pursuit';
-import type { Spot } from '../render/Post';
+import { AIR } from '../world/air';
 import { districtAt } from '../world/layout';
 import type { Game } from './Game';
 
@@ -232,7 +232,7 @@ export class Sky {
     m.gimbal.quaternion.copy(_q.setFromUnitVectors(_z, _d));
   }
   /** 灯光：航行灯、探照灯、狙击手的红线。放在 glows.begin 之后 */
-  lights(dt: number, cam: PerspectiveCamera): Spot | null {
+  lights(dt: number, cam: PerspectiveCamera) {
     const { g } = this;
     const { glows } = g;
     const { air } = g.pursuit;
@@ -246,13 +246,12 @@ export class Sky {
       if ((this.time + phase) % 1.5 < 0.16) put(0, 0.5, -0.9, 1.5, 1.6, 0.12, 0.08);
     };
     if (this.press.root.visible) nav(this.press, 0.4);
-    if (!air.out) { this.lamp = 0; return null; }
+    if (!air.out) { this.lamp = 0; return; }
     nav(this.police, 0);
     if (air.state === 'hurt' && (this.smoke -= dt) <= 0) { this.smoke = 0.05; g.fx.smolder(_d.set(0, 2.6, -1.6).applyMatrix4(this.police.root.matrixWorld), 1.4); }
     // 探照灯
     const on = air.state === 'track' || air.state === 'search';
     this.lamp = damp(this.lamp, on ? 1 : 0, 4, dt);
-    let spot: Spot | null = null;
     if (this.lamp > 0.02) {
       this.point(this.police, air.spot);
       this.police.gimbal.updateMatrixWorld();
@@ -262,10 +261,13 @@ export class Sky {
       this.beam.position.copy(from);
       this.beam.quaternion.setFromUnitVectors(_z, _d.subVectors(air.spot, from).normalize());
       this.beam.scale.set(SPOT * 0.62, SPOT * 0.62, d);
-      this.beam.material.uniforms.uK.value = this.lamp * 0.17;
+      this.beam.material.uniforms.uK.value = this.lamp * (0.17 - 0.06 * AIR.k.z + 0.2 * Math.min(1, AIR.k.y));
       const facing = Math.max(0, _d.dot(_p.copy(cam.position).sub(from).normalize()));
       glows.add(from.x, from.y, from.z, 1.1 + facing ** 4 * 5 + d * 0.006, 2 * this.lamp, 1.95 * this.lamp, 1.7 * this.lamp);
-      spot = { from, to: air.spot.clone(), r: SPOT * 0.62, k: this.lamp };
+      // 光斑到地面的亮度与距离无关；白天要更亮才看得出来
+      const k = this.lamp * (5.5 - 4.2 * AIR.k.z) * (1 + d * d * 0.0051) * 1.35;
+      const half = Math.cos(Math.atan((SPOT * 0.62) / d));
+      g.lights.cone(from, _d, 1.05 * k, 1.02 * k, 0.92 * k, d * 2.1, half, 1 - (1 - half) * 0.72, false, 60);
     }
     // 狙击手：先亮红线，再开枪
     if (air.aim > 0.02) {
@@ -281,7 +283,6 @@ export class Sky {
       glows.add(at.x, at.y, at.z, 0.28 + air.aim * 0.25, 2.4, 0.12, 0.08);
       if (!this.aimed) { this.aimed = true; g.ui.alert('狙击手瞄准', g.me.onFoot ? '躲到遮挡下，或者突然变向' : '急转弯，或者开进桥下、树荫里'); }
     } else this.aimed = false;
-    return spot;
   }
   /** 给声音用：两架直升机的位置 */
   noise(cam: PerspectiveCamera) {

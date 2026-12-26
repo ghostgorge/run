@@ -1,3 +1,4 @@
+import { COND } from '../core/conditions';
 import { Vector3 } from 'three';
 import { clamp, clamp01, type Rng } from '../core/math';
 import { GROUPS, type Physics } from '../core/physics';
@@ -119,7 +120,7 @@ export class AirUnit {
     if (!this.active) return;
     const { pos } = this.body;
     const flat = Math.hypot(pos.x - p.pos.x, pos.z - p.pos.z);
-    const open = flat < SIGHT && this.clear(pos, p);
+    const open = flat < SIGHT * COND.haze && this.clear(pos, p);
     const v = p.vel.length();
     const shade = open && this.shade(pos, p);
     this.covered = flat < 130 && (!open || shade);

@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Matrix4, PCFShadowMap, type PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, Frustum, Matrix4, PCFShadowMap, type PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 import { LaneGraph } from '../ai/LaneGraph';
 import { CameraRig } from '../camera/CameraRig';
 import { GameAudio } from '../core/audio';
@@ -7,7 +7,7 @@ import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { Physics, STEP_DT } from '../core/physics';
 import { settings } from '../core/settings';
 import { Effects } from '../fx/Effects';
-import { Post, type Spot } from '../render/Post';
+import { Post } from '../render/Post';
 import { RearView } from '../render/RearView';
 import { Glows } from '../fx/Glows';
 import { BlockView } from '../police/BlockView';
@@ -15,6 +15,11 @@ import { BLOCK_NAME, Pursuit } from '../police/Pursuit';
 import { RESPONSE } from '../police/response';
 import { Traffic } from '../traffic/Traffic';
 import { drawBaseMap, type Intel } from '../ui/map';
+import { Lights } from '../fx/Lights';
+import { Rain } from '../fx/Rain';
+import { COND, seenInDark } from '../core/conditions';
+import { AIR } from '../world/air';
+import { Climate, type SkyKind, TIMES, WEATHER } from '../world/climate';
 import { Ui } from '../ui/Ui';
 import { dashInfo } from '../vehicle/cockpit';
 import { VEHICLES } from '../vehicle/specs';
@@ -39,7 +44,7 @@ import type { Suspect } from '../police/suspect';
 
 export type Mode = 'loading' | 'garage' | 'drive' | 'pause' | 'map' | 'busted';
 const IDLE: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
-const QUALITY = { low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 0] }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24, grass: [14, 120] }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30, grass: [20, 150] } } as const;
+const QUALITY = { low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 0], lamps: 5, rain: 0.45 }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24, grass: [14, 120], lamps: 8, rain: 0.75 }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30, grass: [20, 150], lamps: 10, rain: 1 } } as const;
 const CHIPS: Record<string, [number, number, number]> = { bench: [0.36, 0.2, 0.1], crate: [0.42, 0.28, 0.14], bale: [0.62, 0.45, 0.16], hydrant: [0.6, 0.1, 0.06], bin: [0.12, 0.3, 0.18], cone: [0.8, 0.2, 0.05] };
 const _m = new Matrix4();
 const _v = new Vector3();
@@ -72,6 +77,9 @@ export class Game {
   traffic!: Traffic;
   pursuit!: Pursuit;
   readonly glows = new Glows();
+  readonly lights = new Lights();
+  readonly climate = new Climate();
+  rain!: Rain;
   readonly fleet = new Fleet(this.glows);
   readonly blocks = new BlockView();
   /** 开局星级 */
@@ -132,6 +140,7 @@ export class Game {
         this.cut(() => { this.placeAt(this.spawns[i]); this.restock(); });
       },
       settings: () => this.applySettings(),
+      climate: () => this.resetClimate(),
       sound: (high) => this.audio.tick(high),
     });
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -142,7 +151,9 @@ export class Game {
   }
 
   async load() {
-    this.env = new Environment(this.scene, this.renderer);
+    this.resetClimate();
+    this.fleet.lights = this.lights;
+    this.env = new Environment(this.scene, this.renderer, this.climate);
     await this.world.build((p, l) => this.ui.progress(p, l));
     this.scene.add(this.world.group, this.fx.group);
     this.world.setAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
@@ -157,6 +168,7 @@ export class Game {
     this.physics.addCylinders(c.cyls);
     this.breakables = new Breakables(this.physics, this.world.props);
     this.breakables.onBreak = (p, v, at, by) => {
+      this.world.lampSwitch(p, false);
       const chips = CHIPS[p.type];
       if (chips) this.fx.shards(at, by.vel, chips);
       else this.fx.sparks(at, by.vel, v * 0.5);
@@ -166,6 +178,9 @@ export class Game {
       this.rig.bump(Math.min(0.5, v / 60));
       this.input.rumble(0.4, 0.5, 120);
     };
+    this.breakables.onRestore = (p) => this.world.lampSwitch(p, true);
+    this.rain = new Rain(this.physics);
+    this.scene.add(this.rain.group);
     this.parked = new ParkedCars(this.physics, this.world.parked);
     this.scene.add(this.fleet.group, this.blocks.group, this.glows.mesh);
     this.rides = new Rides(this.physics, this.scene);
@@ -297,6 +312,8 @@ export class Game {
   private pickStars(n: number) { this.stars = n; this.ui.showStars(n); this.audio.tick(n > 0); }
   /** 开始一局：按开局星级出警 */
   private engage() {
+    this.resetClimate();
+    this.view.lights = null;
     this.ui.hush();
     this.sky.reset();
     this.car.repair();
@@ -359,7 +376,7 @@ export class Game {
       else if (this.mode === 'drive') {
         if (a === 'live') this.sky.toggle(); else if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(`视角：${this.rig.cycle()}`);
         else if (a === 'reset') this.recover();
-        else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? '警笛开' : '警笛关', 900); } } else if (a === 'lights') { this.view.lights = !this.view.lights; this.audio.tick(); }
+        else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? '警笛开' : '警笛关', 900); } } else if (a === 'lights') { this.view.lights = !this.view.lit; this.audio.tick(); if (COND.dark > 0.5) this.ui.toast(this.view.lights ? '车灯开' : '关了车灯，警察更难发现你', 1500); }
       }
     });
   }
@@ -489,7 +506,9 @@ export class Game {
     const q = QUALITY[settings.quality];
     this.env.setShadowQuality(q.shadow, q.far);
     if (!settings.autoScale) this.scale = 1;
-    this.traffic.target = q.cars;
+    this.cars = q.cars;
+    this.lights.max = q.lamps;
+    if (this.rain) this.rain.density = q.rain;
     if (this.grassFor !== settings.quality) { this.grassFor = settings.quality; this.world.setGrass(q.grass[0], q.grass[1]); }
     this.world.reach = settings.quality === 'low' ? 0.5 : settings.quality === 'high' ? 1.4 : 1;
     this.post?.dispose();
@@ -545,6 +564,7 @@ export class Game {
     const live = driving || busted || this.mode === 'garage';
     if (live) {
       this.time += dt;
+      this.climate.step(dt, driving && settings.flow);
       this.acc += dt;
       let n = 0;
       while (this.acc >= STEP_DT && n++ < 6) { this.step(driving); this.acc -= STEP_DT; }
@@ -569,11 +589,36 @@ export class Game {
     }
     cam.updateMatrixWorld();
     this.others(dt, alpha, live);
-    this.env.update(cam.position, this.time);
+    this.env.update(cam.position, this.time, !!this.post);
+    this.world.night.update(this.climate.mood.dense);
+    this.rain.update(cam.position, this.sky.full ? _v.set(0, 0, 0) : this.me.vel, this.rig.inside && !this.street.on && !this.sky.full && this.mode === 'drive' ? (this.car.spec.bike ? 0.9 : 2.6) : 0.6, dt);
+    this.expose(dt);
     this.sound(driving);
     if (this.pursuit.known) this.pursuit.suspect = this.describe();
     if (driving || busted) this.hud(dt);
     if (draw) { this.paint(cam); this.fx.afterRender(); }
+  }
+
+  private readonly frustum = new Frustum();
+  private cars = 24;
+  /** 回到出发时选的时刻与天气 */
+  private resetClimate() {
+    const kind = (settings.sky in WEATHER ? settings.sky : 'clear') as SkyKind;
+    this.climate.set((TIMES[settings.time] ?? TIMES[2]).hour, kind);
+  }
+  private exposure = 0;
+  /** 曝光跟着天色走；从亮处进到暗处时慢慢适应 */
+  private expose(dt: number) {
+    const want = this.climate.mood.expo * (1 + 0.25 * this.climate.flash ** 2);
+    this.exposure = this.exposure ? damp(this.exposure, want, 2.5, dt) : want;
+    this.renderer.toneMappingExposure = this.exposure;
+  }
+  /** 夜色和雨雾里有多显眼：开着灯、站在路灯下一眼就能看见 */
+  private conceal() {
+    const { x, y, z } = this.me.pos;
+    const lamp = this.world.night.at(x, z, y) * COND.dark;
+    if (this.street.on) this.street.player.shade = COND.haze * seenInDark(lamp);
+    else this.car.exposure = COND.haze * seenInDark(this.view.lit || this.ride.siren ? 1 : lamp * 0.8);
   }
 
   /** 正在从车里往外看，镜子要有画面 */
@@ -591,13 +636,12 @@ export class Game {
     this.street.figure?.whole(true);
     return () => { m.cabin.visible = was[0]; if (cockpit) cockpit.visible = !!was[1]; m.kit?.man.whole(false); this.street.figure?.whole(false); };
   }
-  private spot: Spot | null = null;
   private paint(cam: PerspectiveCamera) {
     if (this.mirrors) this.rear.draw(this.renderer, this.scene, [this.view.model.root, this.world.grass?.mesh], settings.quality === 'high' ? 2 : 3);
     else if (!this.post) this.rear.off();
     if (!this.post) { this.renderer.render(this.scene, cam); this.sky.paint(this.renderer); return; }
     const fast = this.mode === 'drive' && !this.street.on && !this.sky.full && settings.shake ? smoothstep(30, 75, this.car.vel.length()) : 0;
-    this.post.render(this.renderer, this.scene, cam, { speed: fast, hurt: this.street.on ? clamp(0.45 - this.street.player.hp / 100, 0, 0.45) * 2 : 0, time: this.time, spot: this.spot });
+    this.post.render(this.renderer, this.scene, cam, { speed: fast, hurt: this.street.on ? clamp(0.45 - this.street.player.hp / 100, 0, 0.45) * 2 : 0, time: this.time, night: AIR.k.z, rays: this.climate.mood.rays, solar: this.climate.mood.solar });
     this.sky.paint(this.renderer);
   }
   /** 停放车、车流、警车、路障：更新并绘制 */
@@ -605,7 +649,8 @@ export class Game {
     const cam = this.eye;
     const { fleet, glows, pursuit, traffic } = this;
     glows.begin();
-    this.spot = this.sky.lights(live ? dt : 0, cam);
+    this.lights.begin(cam.position, this.frustum.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)));
+    this.sky.lights(live ? dt : 0, cam);
     if (this.mirrors) this.rear.aim(this.view.pos, this.view.rot, this.view.model.eye.y + 0.08, this.car.spec.bike ? -0.9 : -this.car.spec.length * 0.46);
     fleet.begin(cam.position, _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), live ? dt : 0, [...(this.mirrors ? [this.rear.viewProj] : []), ...(this.sky.inset ? [this.sky.live.viewProj] : [])]);
     if (live) {
@@ -616,13 +661,16 @@ export class Game {
     }
     this.rides.update(alpha, live ? dt : 0, this.me.pos, (p) => fleet.visible(p));
     if (this.view.model.rider) this.view.model.rider.visible = !this.street.on;
-    for (const r of [this.ride, ...this.rides.left]) r.view.flash(this.time, r.siren, glows);
+    this.view.driven = !this.street.on;
+    for (const r of [this.ride, ...this.rides.left]) { r.view.flash(this.time, r.siren, glows, this.lights); if (r !== this.ride) r.view.driven = false; }
+    this.view.beams(glows, this.lights, cam.position);
     this.parked.draw(fleet);
     traffic.draw(fleet, alpha);
     for (const u of pursuit.units) fleet.add(u.pose(alpha));
     fleet.end();
     if (this.mode !== 'garage' && this.mode !== 'loading') this.street.draw(live ? dt : 0, alpha, live);
     glows.end();
+    this.lights.end(live ? dt : 0);
     this.blocks.update(pursuit.blocks);
   }
   private smokeTimer = 0;
@@ -815,7 +863,11 @@ export class Game {
       this.whereTimer = 0.3;
       const hit = this.world.net.nearest(pos.x, pos.z, 26, pos.y);
       const area = districtAt(pos.x, pos.z);
-      ui.where((dashInfo.place = this.place = hit ? hit.road.name : '野地'), area);
+      dashInfo.clock = this.climate.clock;
+      ui.where((dashInfo.place = this.place = hit ? hit.road.name : '野地'), area, this.climate.clock);
+      // 夜里和坏天气路上车少
+      this.traffic.target = Math.round(this.cars * (1 - 0.35 * COND.dark - 0.15 * this.climate.rain));
+      this.conceal();
     }
   }
 }
