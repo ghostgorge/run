@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { Batcher, type BoxCollider, dirQuat, type RGB, rgb, TriSoup } from '../core/geo';
-import { riverDistance, riverHalf, WORLD_HALF } from './layout';
+import { INTERCHANGES, riverDistance, riverHalf, WORLD_HALF } from './layout';
 import { type Incident, type Node, type Pt, type Road, type RoadNetwork, rightOf, type Sample, STEP } from './network';
 import type { Terrain } from './terrain';
 
@@ -115,7 +115,12 @@ function buildRoad(net: RoadNetwork, terrain: Terrain, batch: Batcher, out: Road
         const f1 = at(b, rb, side * e1, lift);
         const d0 = at(a, ra, side * e0, -depth(A.drop[k]));
         const d1 = at(b, rb, side * e1, -depth(B.drop[k]));
-        if (!clipped) q(f0, d0, d1, f1, 'concrete', [a.s / 6, 0, a.s / 6, depth(A.drop[k]) / 6, b.s / 6, depth(B.drop[k]) / 6, b.s / 6, 0], CONCRETE, CONCRETE);
+        // 匝道刚开始并入主线的那一段也要有墙，不然两面墙之间留一道缝
+        if (!clipped || clipA >= half - 0.02 || clipB >= half - 0.02) {
+          q(f0, d0, d1, f1, 'concrete', [a.s / 6, 0, a.s / 6, depth(A.drop[k]) / 6, b.s / 6, depth(B.drop[k]) / 6, b.s / 6, 0], CONCRETE, CONCRETE);
+          // 挡土墙要挡得住车，不然能钻进空心的路基里
+          if (!bridge) soup.quad(f0, d0, d1, f1);
+        }
       } else if (spec.sidewalk > 0) {
         const f0 = at(a, ra, side * e0, lift);
         const f1 = at(b, rb, side * e1, lift);
@@ -139,6 +144,17 @@ function buildRoad(net: RoadNetwork, terrain: Terrain, batch: Batcher, out: Road
       }
     });
 
+    // 桥头：路基的断面用桥台封住
+    for (const [row, r, flip] of [[A, ra, false], [B, rb, true]] as const) {
+      const other = rows[flip ? i + 2 : i - 1];
+      if (!bridge || !other || (row.p.bridge && other.p.bridge)) continue;
+      const deep = Math.max(1.5, ...row.drop, ...[-0.7, -0.35, 0, 0.35, 0.7].map((k) => row.p.y - terrain.height(row.p.x + r.x * outer * k, row.p.z + r.z * outer * k))) + 0.9;
+      const w0 = at(row.p, r, -outer, -0.03); const w1 = at(row.p, r, outer, -0.03);
+      const w2 = at(row.p, r, outer, -deep); const w3 = at(row.p, r, -outer, -deep);
+      const uv = [0, 0, outer / 3, 0, outer / 3, deep / 6, 0, deep / 6];
+      if (flip) g('concrete').quad(w1, w0, w3, w2, uv, CONCRETE, CONCRETE_DARK); else g('concrete').quad(w0, w1, w2, w3, uv, CONCRETE, CONCRETE_DARK);
+      soup.quad(w0, w1, w2, w3);
+    }
     if (bridge) {
       const u = (p: Sample, r: { x: number; z: number }, l: number) => at(p, r, l, -1.4);
       const w = outer;
@@ -158,6 +174,24 @@ function buildRoad(net: RoadNetwork, terrain: Terrain, batch: Batcher, out: Road
     g.box(p.x, p.y - 2.3, p.z, outer * 1.75, 0.95, 2.2, yaw, CONCRETE);
     for (const k of outer > 11 ? [-0.55, 0, 0.55] : [-0.5, 0.5]) {
       g.cyl(p.x + r.x * outer * k, -7, p.z + r.z * outer * k, 1.15, 1.05, p.y + 4.8, 10, CONCRETE, false);
+    }
+  }
+  // 高速跨过乡道的桥洞：路两边各一排桥墩
+  if (kind === 'highway') for (const c of INTERCHANGES) {
+    const hit = net.query(c.x, c.z, 60).filter((h) => h.road === road).sort((a, b) => a.dist - b.dist)[0];
+    for (const d of hit ? [-11.5, 11.5] : []) {
+      const p = net.sampleAt(road, (hit.s + d + road.length) % road.length);
+      const r = rightOf(p.tx, p.tz);
+      const yaw = Math.atan2(p.tx, p.tz);
+      const g = batch.get('concrete', p.x, p.z);
+      g.box(p.x, p.y - 1.85, p.z, outer * 1.8, 0.95, 1.5, yaw, CONCRETE, { bottom: true });
+      for (const k of [-0.72, -0.24, 0.24, 0.72]) {
+        const x = p.x + r.x * outer * k; const z = p.z + r.z * outer * k;
+        const y = terrain.height(x, z) - 0.6;
+        const h = p.y - 2.3 - y;
+        g.cyl(x, y, z, 0.62, 0.58, h, 12, CONCRETE, false);
+        out.boxes.push({ x, y: y + h / 2, z, hx: 0.55, hy: h / 2, hz: 0.55, q: dirQuat(p.tx, 0, p.tz), kind: 'building' });
+      }
     }
   }
   if (road.bridgeStyle === 'cable') cableBridge(net, batch, out, road);
@@ -351,9 +385,14 @@ function cableBridge(net: RoadNetwork, batch: Batcher, out: RoadColliders, road:
   const WHITE = rgb(0xeeeae0);
   const RED = rgb(0xd8402b);
   const lat = road.spec.width / 2 + road.spec.sidewalk + 0.9;
-  const mid = road.length / 2;
+  // 拉索只锚在桥身上，离两头路口都留出一段
+  const from = road.trimA + 9;
+  const to = road.length - road.trimB - 9;
+  const mid = (from + to) / 2;
+  const reach = (to - from) / 2;
+  const tower = reach * 0.42;
   for (const sgn of [-1, 1]) {
-    const s = mid + sgn * 24;
+    const s = mid + sgn * tower;
     const p = net.sampleAt(road, s);
     const r = rightOf(p.tx, p.tz);
     const yaw = Math.atan2(p.tx, p.tz);
@@ -369,7 +408,7 @@ function cableBridge(net: RoadNetwork, batch: Batcher, out: RoadColliders, road:
       out.boxes.push({ x: foot[0], y: p.y + 1, z: foot[2], hx: 1.1, hy: 8, hz: 1.3, q: dirQuat(p.tx, 0, p.tz), kind: 'building' });
       for (let c = 1; c <= 9; c++) {
         for (const d of [-1, 1]) {
-          const t = Math.min(road.length - 4, Math.max(4, s + d * c * 7.2));
+          const t = s + d * (d === sgn ? (reach - tower) * (0.16 + 0.84 * (c / 9)) : (tower - 1.5) * (0.24 + 0.76 * (c / 9)));
           const e = net.sampleAt(road, t);
           const er = rightOf(e.tx, e.tz);
           const h = 0.42 + 0.56 * (c / 9);

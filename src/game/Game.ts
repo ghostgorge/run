@@ -543,6 +543,11 @@ export class Game {
   }
   private pending: (() => void) | null = null;
   /** 回到最近的路上，车头朝向尽量与当前一致 */
+  private probe = 0;
+  /** 万一被挤进实心路基里：头顶是没有架空的路面 */
+  private buried(p: Vector3) {
+    return this.world.net.query(p.x, p.z, 16).some((h) => { const s = h.road.samples[h.index]; return !s.bridge && h.y - p.y > 1.2 && h.dist - Math.abs(h.lateral) < 0.5 && h.lateral > s.clipL + 0.5 && h.lateral < s.clipR - 0.5 && this.world.terrain.height(p.x, p.z) < h.y - 1; });
+  }
   recover(forced = false) {
     if (this.street.on && this.pursuit.wanted.stars) { this.ui.toast('被追捕时，得自己找车'); return; }
     if (!forced && this.pursuit.wanted.stars && this.car.vel.length() > 4) { this.ui.toast('被追捕时，先停下来才能回到路上'); return; }
@@ -862,6 +867,7 @@ export class Game {
       // 被追捕时翻了车，只能爬出来跑
       if (this.pursuit.wanted.stars) { if (this.stuck > 0.7 && this.stuck - STEP_DT <= 0.7) this.ui.toast('车翻了，按 F 爬出来', 2600); } else if (this.stuck > 2.4 && !this.busy) { this.stuck = 0; this.recover(true); }
     } else this.stuck = 0;
+    if ((this.probe += STEP_DT) > 0.5) { this.probe = 0; if (!this.busy && !this.street.on && this.buried(p)) this.recover(true); }
   }
 
   private driveCamera(dt: number) {
