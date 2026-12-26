@@ -6,7 +6,7 @@ import { clamp, clamp01 } from '../core/math';
 import { GROUPS } from '../core/physics';
 import { findCover } from '../foot/cover';
 import { type Civilian, Crowd } from '../foot/Crowd';
-import { gunMesh, MUZZLE } from '../foot/figure';
+import { gunMesh, MUZZLE } from '../foot/guns';
 import { PLAYER, POLICE } from '../foot/outfits';
 import { People } from '../foot/People';
 import { type FootInput, Player, REST_INPUT } from '../foot/Player';
@@ -30,6 +30,7 @@ type Target =
   | { kind: 'police'; box: CarBox; u: PoliceUnit };
 const _v = new Vector3();
 const _f = new Vector3();
+const _eye = new Vector3();
 const CELL = 8;
 
 /** 步行玩法的总控：玩家、上下车与抢车、开枪结算、路人，以及所有人物的绘制 */
@@ -177,6 +178,7 @@ export class Street {
     player.raise = 0;
     g.ui.onFoot(false);
     g.audio.door();
+    if (this.cam.wantsFirst !== g.rig.inside) g.rig.setView(this.cam.wantsFirst ? 'inside' : 'near');
     g.rig.snap(g.car);
     g.blendFrom(0.55);
     g.pursuit.swapped(g.car);
@@ -237,6 +239,8 @@ export class Street {
     const { g } = this;
     this.on = true;
     this.cam.snap(this.player, yaw);
+    // 车里是第一人称，下车也接着用第一人称
+    this.cam.use(g.rig.inside);
     this.input = { ...REST_INPUT, yaw };
     g.blendFrom(blend);
     g.ui.onFoot(true);
@@ -405,6 +409,7 @@ export class Street {
       if (w.down > 0 || player.dead || player.grabbed || Math.hypot(b.target.box.x - w.pos.x, b.target.box.z - w.pos.z) > 7) this.boarding = null;
       else if (b.t >= b.total) { this.boarding = null; this.sit(b.target); return; }
     }
+    player.facing = this.cam.wantsFirst;
     player.step(driving && !this.boarding ? this.input : { ...this.input, x: 0, z: 0, aim: false, fire: false }, this.boxes);
     // 捡枪
     for (const d of [...g.pursuit.squad.drops]) {
@@ -470,7 +475,14 @@ export class Street {
     if (this.on) {
       const s = player.pose(this.input, g.pursuit.isBusted);
       if (this.boarding) s.reach = 1;
-      people.draw(player.walker, PLAYER, player.raise > 0.02 || player.arsenal.reloading > 0 ? player.arsenal.weapon.shape : null, s, alpha, dt, !this.cam.hidden || player.dead);
+      const { first } = this.cam;
+      // 第一人称：枪始终在手里，按镜头摆放
+      s.eye = first ? _eye.copy(g.rig.camera.position) : null;
+      s.sight = this.cam.aimK;
+      s.blocked = this.cam.blocked;
+      if (first) { g.rig.camera.getWorldDirection(_f); s.aimYaw = Math.atan2(_f.x, _f.z); s.aimPitch = Math.asin(clamp(_f.y, -1, 1)); }
+      const armed = player.raise > 0.02 || player.arsenal.reloading > 0 || (first && !this.boarding && !player.swimming && !player.grabbed);
+      people.draw(player.walker, PLAYER, armed ? player.arsenal.weapon.shape : null, s, alpha, dt, !this.cam.hidden || player.dead, first);
     }
     for (const o of g.pursuit.squad.officers) {
       const list = POLICE[o.rank];

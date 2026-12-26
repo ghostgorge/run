@@ -46,6 +46,8 @@ export class Player implements Suspect {
   /** 举枪程度 0..1，aiming 为按住瞄准 */
   raise = 0;
   aiming = false;
+  /** 第一人称：身体一直朝着镜头方向 */
+  facing = false;
   crouched = false;
   /** 正被几名警察抓着 */
   grabbed = 0;
@@ -188,7 +190,7 @@ export class Player implements Suspect {
       v *= len;
       const k = len > 0.01 ? v / Math.hypot(input.x, input.z) : 0;
       if (free) {
-        if (up) w.turn(input.yaw, 16);
+        if (up || this.facing) w.turn(input.yaw, this.facing ? 26 : 16);
         else if (len > 0.05) w.turn(Math.atan2(input.x, input.z), w.swimming ? 4 : 11);
       }
       w.step(input.x * k, input.z * k, w.swimming ? 7 : len > 0.05 ? 26 : 34);
@@ -252,7 +254,7 @@ export class Player implements Suspect {
         if (!same) { this.cover = null; this.crouched = c.low; return; }
         this.cover = same;
       }
-      w.turn(Math.atan2(tx * this.side, tz * this.side), 9);
+      if (this.facing) w.turn(input.yaw, 20); else w.turn(Math.atan2(tx * this.side, tz * this.side), 9);
     }
     w.wantCrouch = c.low && !up;
     const dx = tx1 - w.pos.x;
@@ -306,7 +308,7 @@ export class Player implements Suspect {
     const w = this.walker;
     Object.assign(s, {
       vx: w.vel.x, vz: w.vel.z, vy: w.vel.y, crouch: w.crouch, aim: this.raise, aimYaw: input.yaw, aimPitch: input.pitch, grounded: w.grounded || w.airTime < 0.08, swimming: w.swimming,
-      climb: w.climb ? w.climb.t : null, down: w.down, out: w.out, surrender: busted ? 1 : 0, reach: this.pushing > 0.12 ? 1 : 0, kick: this.kick, hug: this.cover && !this.cover.low && this.raise < 0.3 ? 0.35 * this.side : 0,
+      climb: w.climb ? w.climb.t : null, down: w.down, out: w.out, surrender: busted ? 1 : 0, reach: this.pushing > 0.12 ? 1 : 0, kick: this.kick, hug: this.cover && !this.cover.low && this.raise < 0.3 && !this.facing ? 0.35 * this.side : 0,
       reload: this.arsenal.reloading > 0 ? 1 - this.arsenal.reloading / this.arsenal.weapon.reload : 0,
     });
     return s;

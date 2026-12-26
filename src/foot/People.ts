@@ -1,7 +1,11 @@
 import { type Group, Vector3 } from 'three';
 import { Animator, type Stance } from './animate';
-import { Figure, type GunShape, type Outfit } from './figure';
+import { Figure, type Outfit } from './figure';
+import type { GunShape } from './guns';
+import { smoothstep } from '../core/math';
 import type { Walker } from './Walker';
+
+const UP = new Vector3(0, 1, 0);
 
 interface Shown { fig: Figure; anim: Animator; seen: boolean }
 
@@ -14,7 +18,7 @@ export class People {
   /** 镜头位置，决定用精细还是粗略的身体 */
   readonly eye = new Vector3();
   begin() { for (const s of this.on.values()) s.seen = false; }
-  draw(w: Walker, outfit: Outfit, gun: GunShape | null, stance: Stance, alpha: number, dt: number, visible: boolean): Figure {
+  draw(w: Walker, outfit: Outfit, gun: GunShape | null, stance: Stance, alpha: number, dt: number, visible: boolean, first = false): Figure {
     let s = this.on.get(w);
     if (!s) {
       const k = JSON.stringify(outfit);
@@ -33,9 +37,17 @@ export class People {
     let d = w.yaw - w.prevYaw;
     d -= Math.PI * 2 * Math.round(d / (Math.PI * 2));
     stance.yaw = w.prevYaw + d * alpha;
-    anim.update(fig, stance, dt);
     const p = fig.root.position.lerpVectors(w.prev, w.pos, alpha);
-    fig.detail(p.distanceToSquared(this.eye) < 14 * 14);
+    fig.firstPerson(first);
+    if (stance.eye) {
+      // 身体略微靠后，低头时看得见胸口和脚，抬头时不挡镜头
+      const back = 0.1 + 0.1 * smoothstep(1, 5.5, Math.hypot(stance.vx, stance.vz)) + stance.crouch * 0.12;
+      p.x -= Math.sin(stance.yaw) * back;
+      p.z -= Math.cos(stance.yaw) * back;
+      stance.eye.sub(p).applyAxisAngle(UP, -stance.yaw);
+    }
+    anim.update(fig, stance, dt);
+    fig.detail(first || p.distanceToSquared(this.eye) < 14 * 14);
     p.y += anim.sink;
     p.x += Math.sin(stance.yaw) * anim.shift;
     p.z += Math.cos(stance.yaw) * anim.shift;

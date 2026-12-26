@@ -5,11 +5,11 @@ import { Bodywork, blend, brick, carve, cast, cut, egg, hoop, mass, type Mold, t
  * 人体各部件。静止姿态双臂下垂、脚底 y=0、面朝 +Z、左手在 +X，骨架位置见 figure.ts。
  * 每个部件只雕一次，之后按颜色槽换装。
  */
-export enum B { hips, spine, head, armL, foreL, armR, foreR, thighL, shinL, footL, thighR, shinR, footR }
-export type Hat = 'hair' | 'long' | 'bun' | 'cap' | 'peak' | 'helmet' | 'beanie';
+export enum B { hips, spine, head, armL, foreL, armR, foreR, thighL, shinL, footL, thighR, shinR, footR, handL, handR }
+export type Hat = 'hair' | 'long' | 'bun' | 'cap' | 'peak' | 'helmet' | 'beanie' | 'moto';
 export type Face = 'a' | 'b' | 'f';
-export type Hold = 'open' | 'pistol' | 'long';
-export interface Shape { hat: Hat; face: Face; bare: boolean; zip: boolean; vest: boolean; bag: boolean; gear: boolean; boots: boolean; duty: boolean }
+export type Hold = 'open' | 'pistol' | 'long' | 'wheel';
+export interface Shape { hat: Hat; face: Face; bare: boolean; zip: boolean; vest: boolean; bag: boolean; gear: boolean; boots: boolean; duty: boolean; gloves?: boolean }
 
 const gauss = (v: number, c: number, w: number) => Math.exp(-(((v - c) / w) ** 2));
 const cache = new Map<string, Mold>();
@@ -128,6 +128,7 @@ function hair(kind: 'short' | 'long' | 'bun' | 'under', face: Face): Sdf {
 }
 const paintHair: Paint = (x, y, z) => [S.hair, 0.86 + strand(x, y, z) * 0.16 + smoothstep(1.72, 1.81, y) * 0.22];
 
+const far = (q: number) => q > 1.5;
 function headgear(g: Bodywork, o: Shape, q: number) {
   const { hat } = o;
   const lo: P3 = [-0.115, 1.42, -0.17]; const hi: P3 = [0.115, 1.85, 0.12];
@@ -148,6 +149,12 @@ function headgear(g: Bodywork, o: Shape, q: number) {
     g.loft([{ y: 1.705, z: -0.006, a: 0.087, b: 0.108, s: S.hat, k: 0.62 }, { y: 1.748, z: -0.006, a: 0.0885, b: 0.1095, s: S.hat, k: 0.62 }, { y: 1.75, z: -0.006, a: 0.0915, b: 0.1125, s: S.metal, k: 0.5 }, { y: 1.756, z: -0.006, a: 0.0915, b: 0.1125, s: S.metal, k: 0.5 }, { y: 1.758, z: -0.005, a: 0.092, b: 0.113, s: S.hat }, { y: 1.782, z: 0.0, a: 0.115, b: 0.133, s: S.hat }, { y: 1.794, z: 0.004, a: 0.121, b: 0.139, s: S.hat }, { y: 1.804, z: 0.006, a: 0.1195, b: 0.137, s: S.hat }, { y: 1.813, z: 0.006, a: 0.1, b: 0.114, s: S.hat, k: 0.96 }, { y: 1.8145, z: 0.004, a: 0.02, b: 0.02, s: S.hat, k: 0.92 }], n, onHead);
     visor(g, S.dark, 0.072, 0.056, 1.713, 0.092, n, 0.42);
     g.add(once('crest', () => cast(mass([[egg([0, 1.778, 0.118], [0.015, 0.02, 0.007], -0.35), 0], [egg([0.02, 1.782, 0.115], [0.013, 0.006, 0.005]), 0.004], [egg([-0.02, 1.782, 0.115], [0.013, 0.006, 0.005]), 0.004]]), [-0.045, 1.75, 0.1], [0.045, 1.806, 0.135], 0.006)), () => S.metal, onHead);
+  } else if (hat === 'moto') {
+    // 摩托头盔：外壳、下巴、镜片
+    const shell = mass([[egg([0, 1.712, -0.008], [0.127, 0.138, 0.152]), 0], [egg([0, 1.612, 0.052], [0.096, 0.058, 0.098]), 0.05], [rod([-0.05, 1.79, -0.13], [0.05, 1.79, -0.13], 0.018, 0.018), 0.04]]);
+    const port = egg([0, 1.692, 0.15], [0.118, 0.05, 0.13]);
+    g.add(once(`moto${q}`, () => cast((x, y, z) => cut(carve(shell(x, y, z), port(x, y, z), 0.008), 1.545 + Math.max(0, z) * -0.05 - y), [-0.145, 1.5, -0.185], [0.145, 1.87, 0.17], 0.0125 * q)), (x) => [S.hat, Math.abs(x) < 0.018 ? 2.6 : 1], onHead);
+    g.dome([0, 1.692, 0.0], 0.146, [-0.36, 0.36], 1.05, far(q) ? 8 : 20, 6, () => [S.iris, 0.18], onHead);
   } else {
     // 头盔、护目镜、面罩
     g.add(once(`mask${q}`, () => cast((x, y, z) => { const d = head('a')(x, y, z) - 0.005; return Math.max(d, y - 1.665, 1.45 - y); }, [-0.105, 1.43, -0.11], [0.105, 1.68, 0.125], 0.0125 * q)), () => [S.vest, 0.75], onNeck);
@@ -233,7 +240,7 @@ export const GRIPS: Record<'relax' | 'grip' | 'trigger' | 'cup' | 'wheel' | 'fla
 /** 左手：腕在原点，手指朝 -Y，掌心朝 -X，拇指在 +Z */
 export function hand(g: Grip): Sdf {
   const parts: [Sdf, number][] = [
-    [rod([0, 0.02, 0], [0, -0.012, 0], 0.0245, 0.0255, 0.92, 1.1), 0],
+    [rod([0, 0.006, 0], [0, -0.012, 0], 0.022, 0.025, 0.92, 1.1), 0],
     [rod([0.001, -0.022, 0], [0.002, -0.074, 0], 0.031, 0.0385, 0.44, 1), 0.016],
     [rod([-0.007, -0.02, 0.018], [-0.0095, -0.056, 0.036], 0.0155, 0.0125), 0.012],
     [egg([-0.007, -0.05, -0.022], [0.012, 0.034, 0.016]), 0.012],
@@ -328,16 +335,19 @@ const BACK = (x: number, y: number): [P3, P3] => [[x, y, -0.5], [x, y, 0]];
 const OVER = (x: number, a: number): [P3, P3] => [[x, 1.36 + Math.sin(a) * 0.4, Math.cos(a) * 0.4], [x, 1.36, 0]];
 
 /** 拼出一个人。q 为网格粗细倍率：1 近看，3 远看 */
-export function sculptBody(o: Shape, hold: Hold, q: number): Bodywork {
+export function sculptBody(o: Shape, hold: Hold, q: number, headless = false): Bodywork {
   const g = new Bodywork();
   const far = q > 1.5;
   const fine = (cap: number) => (far ? Math.min(q, cap * 1.45) : 1.38);
   const seg = far ? 12 : 26;
-  // 头
-  if (o.hat !== 'helmet') g.add(once(`head${o.face}${q}`, () => cast(head(o.face), [-0.1, 1.44, -0.125], [0.1, 1.825, 0.125], 0.0082 * q)), paintHead, onNeck);
-  else g.add(once(`headh${q}`, () => cast((x, y, z) => Math.max(head('a')(x, y, z), 1.64 - y), [-0.1, 1.62, -0.125], [0.1, 1.825, 0.125], 0.011 * q)), paintHead, onHead);
-  if (!far && o.hat !== 'helmet') eyes(g, o.face);
-  headgear(g, o, q);
+  // 头；第一人称时镜头就在头里，不画
+    if (!headless) {
+    if (o.hat === 'moto') g.add(once(`neck${q}`, () => cast(rod([0, 1.455, -0.018], [0, 1.62, -0.012], 0.061, 0.054), [-0.09, 1.37, -0.1], [0.09, 1.7, 0.09], 0.014 * q)), () => S.skin, onNeck);
+    else if (o.hat !== 'helmet') g.add(once(`head${o.face}${q}`, () => cast(head(o.face), [-0.1, 1.44, -0.125], [0.1, 1.825, 0.125], 0.0082 * q)), paintHead, onNeck);
+    else g.add(once(`headh${q}`, () => cast((x, y, z) => Math.max(head('a')(x, y, z), 1.64 - y), [-0.1, 1.62, -0.125], [0.1, 1.825, 0.125], 0.011 * q)), paintHead, onHead);
+    if (!far && o.hat !== 'helmet' && o.hat !== 'moto') eyes(g, o.face);
+    headgear(g, o, q);
+  }
   // 上衣
   const tk = `${o.face === 'f'}${o.zip}`;
   const chest = torso(o);
@@ -348,7 +358,7 @@ export function sculptBody(o: Shape, hold: Hold, q: number): Bodywork {
     g.loft([{ y: 0.934, z: -0.003, a: 0.162, b: 0.114, s: S.top, k: 0.5 }, { y: 0.938, z: -0.003, a: 0.169, b: 0.121, s: S.top, k: 0.66 }, { y: 0.985, z: -0.003, a: 0.172, b: 0.124, s: S.top, k: 0.7 }, { y: 0.992, z: -0.003, a: 0.167, b: 0.119, s: S.top, k: 0.6 }], seg, onSpine);
   }
   // 领子
-  g.loft(o.zip
+  if (!headless) g.loft(o.zip
     ? [{ y: 1.462, z: -0.011, a: 0.082, b: 0.086, s: S.top, k: 0.8 }, { y: 1.492, z: -0.01, a: 0.075, b: 0.079, s: S.top, k: 0.9 }, { y: 1.522, z: -0.008, a: 0.071, b: 0.075, s: S.top, k: 0.95 }, { y: 1.526, z: -0.008, a: 0.067, b: 0.071, s: S.top, k: 0.7 }, { y: 1.515, z: -0.008, a: 0.062, b: 0.066, s: S.top, k: 0.4 }]
     : [{ y: 1.47, z: -0.012, a: 0.077, b: 0.081, s: S.top, k: 0.76 }, { y: 1.497, z: -0.01, a: 0.0685, b: 0.0725, s: S.top, k: 0.84 }, { y: o.duty ? 1.516 : 1.503, z: -0.009, a: 0.0655, b: 0.0695, s: S.top, k: 0.9 }, { y: o.duty ? 1.518 : 1.505, z: -0.009, a: 0.0615, b: 0.0655, s: S.top, k: 0.6 }, { y: 1.496, z: -0.009, a: 0.058, b: 0.062, s: S.top, k: 0.35 }], seg, onNeck);
   if (!far) {
@@ -377,9 +387,9 @@ export function sculptBody(o: Shape, hold: Hold, q: number): Bodywork {
       g.add(once(`arm${q}`, () => cast(armSkin, [0.14, 0.9, -0.07], [0.265, 1.33, 0.07], 0.0135 * fine(1.7))), () => S.skin, onArm, m);
       g.loft([{ y: 1.212, x: 0.2015 * k, z: 0, a: 0.057, b: 0.057, s: S.top, k: 0.5 }, { y: 1.214, x: 0.2015 * k, z: 0, a: 0.0635, b: 0.0635, s: S.top, k: 0.78 }, { y: 1.234, x: 0.2015 * k, z: 0, a: 0.0645, b: 0.0645, s: S.top, k: 0.8 }, { y: 1.238, x: 0.2015 * k, z: 0, a: 0.061, b: 0.061, s: S.top, k: 0.7 }], far ? 8 : 18, onArm);
     } else g.loft([{ y: 0.912, x: 0.2 * k, z: 0, a: 0.031, b: 0.034, s: S.top, k: 0.45 }, { y: 0.915, x: 0.2 * k, z: 0, a: 0.038, b: 0.041, s: S.top, k: 0.68 }, { y: 0.95, x: 0.2 * k, z: 0, a: 0.041, b: 0.044, s: S.top, k: 0.72 }, { y: 0.955, x: 0.2 * k, z: 0, a: 0.037, b: 0.04, s: S.top, k: 0.6 }], far ? 8 : 18, onArm);
-    const pose = hold === 'open' ? 'relax' : m ? 'trigger' : 'cup';
-    const glove = o.hat === 'helmet' || o.gear;
-    g.add(once(`hand${pose}${q}`, () => cast(at(hand(GRIPS[pose]), 0.2, 0.925, 0), HAND_BOX[0].map((v, i) => v + [0.2, 0.925, 0][i]) as unknown as P3, HAND_BOX[1].map((v, i) => v + [0.2, 0.925, 0][i]) as unknown as P3, 0.0072 * fine(1.9))), (_x, y) => (glove ? [S.dark, 1.2] : [S.skin, y < 0.79 ? 1.04 : 1]), (x) => [[armBones(x)[1], 1]], m);
+    const pose = hold === 'open' ? 'relax' : hold === 'wheel' ? 'wheel' : m ? 'trigger' : 'cup';
+    const glove = o.gear || o.gloves;
+    g.add(once(`hand${pose}${q}`, () => cast(at(hand(GRIPS[pose]), 0.2, 0.925, 0), HAND_BOX[0].map((v, i) => v + [0.2, 0.925, 0][i]) as unknown as P3, HAND_BOX[1].map((v, i) => v + [0.2, 0.925, 0][i]) as unknown as P3, 0.0072 * fine(1.9))), (_x, y) => (glove ? [S.dark, 1.2] : [S.skin, y < 0.79 ? 1.04 : 1]), (x) => [[x > 0 ? B.handL : B.handR, 1]], m);
     const onFoot: Weights = (x) => [[x > 0 ? B.footL : B.footR, 1]];
     g.add(once(`shoe${o.boots}${q}`, () => cast(shoe(o), [0.03, 0.005, -0.1], [0.165, o.boots ? 0.23 : 0.17, 0.2], 0.0105 * fine(2))), () => S.shoes, onFoot, m);
     g.add(once(`sole${o.boots}${q}`, () => cast(shoe(o, true), [0.03, -0.015, -0.1], [0.165, 0.055, 0.2], 0.0115 * Math.min(fine(2), 1.6))), (_x, y, z) => [S.sole, y < 0.006 + Math.max(0, z - 0.11) * 0.16 ? 0.6 : 1], onFoot, m);

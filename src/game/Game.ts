@@ -8,6 +8,7 @@ import { Physics, STEP_DT } from '../core/physics';
 import { settings } from '../core/settings';
 import { Effects } from '../fx/Effects';
 import { Post } from '../render/Post';
+import { RearView } from '../render/RearView';
 import { Glows } from '../fx/Glows';
 import { BlockView } from '../police/BlockView';
 import { BLOCK_NAME, Pursuit } from '../police/Pursuit';
@@ -15,9 +16,12 @@ import { RESPONSE } from '../police/response';
 import { Traffic } from '../traffic/Traffic';
 import { drawBaseMap, type Intel } from '../ui/map';
 import { Ui } from '../ui/Ui';
+import { dashInfo } from '../vehicle/cockpit';
 import { VEHICLES } from '../vehicle/specs';
 import type { DriveInput, VehiclePhysics } from '../vehicle/VehiclePhysics';
 import type { VehicleView } from '../vehicle/VehicleView';
+import { warmFigures } from '../foot/figure';
+import { CIVIL, PLAYER, POLICE } from '../foot/outfits';
 import { waterAt } from '../foot/water';
 import { Environment } from '../world/environment';
 import { districtAt, SPAWNS, WATER_Y } from '../world/layout';
@@ -43,6 +47,7 @@ export class Game {
   readonly renderer: WebGLRenderer;
   /** 后期处理；低画质时没有 */
   private post: Post | null = null;
+  private rear!: RearView;
   private grassFor = '';
   readonly scene = new Scene();
   readonly world = new World();
@@ -81,6 +86,7 @@ export class Game {
   private last = 0;
   private orbit = 0;
   private orbitTilt = 0;
+  private idle = 0;
   private readonly blend = { t: 1, pos: new Vector3(), rot: new Quaternion(), fov: 60 };
   private whereTimer = 0;
   private driven = 0;
@@ -164,6 +170,7 @@ export class Game {
     this.scene.add(this.street.group);
     this.physics.world.step();
     this.rig = new CameraRig(this.physics);
+    this.rear = new RearView();
     this.spawns = SPAWNS.map((s) => {
       const road = this.world.net.road(s.road);
       let at = s.t * road.length;
@@ -171,9 +178,15 @@ export class Game {
       for (let k = 0; k < 12 && this.world.parked.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 9); k++) p = lanePose(this.world.net, road, (at += 6), s.lane, s.reverse ? -1 : 1);
       return p;
     });
-    this.ui.progress(0.94, '编译画面');
+    // 先把人雕好，免得出场时卡一下
+    const cast = [PLAYER, ...Object.values(POLICE).flat(), ...CIVIL];
+    let made = 0;
+    for (const _ of warmFigures(cast)) if (++made % 4 === 0) { this.ui.progress(0.84 + (0.1 * made) / (cast.length * 2), '叫人就位'); await new Promise((r) => setTimeout(r, 0)); }
+    this.ui.progress(0.95, '编译画面');
     await new Promise((r) => setTimeout(r, 0));
-    this.ui.ready(drawBaseMap(this.world));
+    const base = drawBaseMap(this.world);
+    dashInfo.map = base;
+    this.ui.ready(base);
     this.ui.setSpawnPoints(this.spawns);
     this.applySettings();
     this.bind();
@@ -346,6 +359,7 @@ export class Game {
     this.car?.dispose();
     this.seat(this.rides.make(spec, spec.colors[this.colors[i]]));
     this.mine = true;
+    this.idle = 0;
     this.placeAt(this.spawns[this.spawn]);
     this.ui.showVehicle(spec, i, this.colors[i]);
   }
@@ -521,8 +535,11 @@ export class Game {
       if (n >= 6) this.acc = 0;
     }
     const alpha = clamp(this.acc / STEP_DT, 0, 1);
+    this.view.first = driving && !this.street.on && this.rig.inside;
     this.view.update(alpha, live ? dt : 0);
     this.input.scene = !driving ? 'menu' : this.street.on ? 'foot' : 'car';
+    // 停在选车画面时，趁空把内饰造好
+    if (this.mode === 'garage' && (this.idle += dt) > 1.2) { this.idle = -1e9; if (!this.view.model.cockpit) { const c = this.view.model.enter?.(); if (c) c.group.visible = false; } }
     if (this.mode === 'garage') this.garageCamera(dt);
     else if (this.street.on && (driving || busted)) { this.street.controls(dt, driving); this.street.camera(dt, alpha); this.blendCamera(dt); } else if (driving || busted) this.driveCamera(dt);
     const cam = this.rig.camera;
@@ -541,7 +558,11 @@ export class Game {
     if (draw) { this.paint(cam); this.fx.afterRender(); }
   }
 
+  /** 正在从车里往外看，镜子要有画面 */
+  private get mirrors() { return !!this.post && this.mode === 'drive' && !this.street.on && this.rig.inside; }
   private paint(cam: PerspectiveCamera) {
+    if (this.mirrors) this.rear.draw(this.renderer, this.scene, [this.view.model.root, this.world.grass?.mesh], settings.quality === 'high' ? 2 : 3);
+    else if (!this.post) this.rear.off();
     if (!this.post) { this.renderer.render(this.scene, cam); return; }
     const fast = this.mode === 'drive' && !this.street.on && settings.shake ? smoothstep(30, 75, this.car.vel.length()) : 0;
     this.post.render(this.renderer, this.scene, cam, { speed: fast, hurt: this.street.on ? clamp(0.45 - this.street.player.hp / 100, 0, 0.45) * 2 : 0, time: this.time });
@@ -551,7 +572,8 @@ export class Game {
     const cam = this.rig.camera;
     const { fleet, glows, pursuit, traffic } = this;
     glows.begin();
-    fleet.begin(cam.position, _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), live ? dt : 0);
+    if (this.mirrors) this.rear.aim(this.view.pos, this.view.rot, this.view.model.eye.y + 0.08, this.car.spec.bike ? -0.9 : -this.car.spec.length * 0.46);
+    fleet.begin(cam.position, _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), live ? dt : 0, this.mirrors ? this.rear.viewProj : null);
     if (live) {
       const { pos } = this.me;
       this.parked.update(dt, pos);
@@ -755,7 +777,7 @@ export class Game {
       this.whereTimer = 0.3;
       const hit = this.world.net.nearest(pos.x, pos.z, 26, pos.y);
       const area = districtAt(pos.x, pos.z);
-      ui.where(hit ? hit.road.name : '野地', area);
+      ui.where((dashInfo.place = hit ? hit.road.name : '野地'), area);
     }
   }
 }

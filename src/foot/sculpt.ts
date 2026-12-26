@@ -1,3 +1,4 @@
+import { type BufferGeometry, Matrix4, Vector3 } from 'three';
 import type { RGB } from '../core/geo';
 import { clamp01 } from '../core/math';
 
@@ -116,14 +117,16 @@ const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [
 
 /** 颜色槽：同一形体换身衣服只要换这张表 */
 export enum S { skin, hair, top, under, pants, shoes, sole, belt, hat, vest, bag, eye, iris, metal, lip, dark, brow }
-/** 材质种类：0 布、1 皮肤、2 头发、3 眼睛、4 皮革金属 */
+/** 材质种类：0 布、1 皮肤、2 头发、3 眼睛、4 皮革塑料、5 金属 */
 export const KIND: Record<S, number> = {
-  [S.skin]: 1, [S.lip]: 1, [S.hair]: 2, [S.brow]: 2, [S.eye]: 3, [S.iris]: 3, [S.metal]: 4, [S.belt]: 4, [S.dark]: 4, [S.shoes]: 4, [S.sole]: 0, [S.top]: 0, [S.under]: 0, [S.pants]: 0, [S.hat]: 0, [S.vest]: 0, [S.bag]: 0,
+  [S.skin]: 1, [S.lip]: 1, [S.hair]: 2, [S.brow]: 2, [S.eye]: 3, [S.iris]: 3, [S.metal]: 5, [S.belt]: 4, [S.dark]: 4, [S.shoes]: 4, [S.sole]: 0, [S.top]: 0, [S.under]: 0, [S.pants]: 0, [S.hat]: 0, [S.vest]: 0, [S.bag]: 0,
 };
 export type Weights = (x: number, y: number, z: number) => readonly [bone: number, weight: number][];
 /** 每个点落在哪个颜色槽、明暗倍率 */
 export type Paint = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => S | readonly [S, number];
 
+const _m4 = new Matrix4(); const _p3 = new Vector3(); const _n3 = new Vector3();
+export const STILL: Weights = () => [[0, 1]];
 /** 累积多个部件，最后合成一张蒙皮网格的数据 */
 export class Bodywork {
   readonly pos: number[] = []; readonly nor: number[] = []; readonly idx: number[] = [];
@@ -143,9 +146,26 @@ export class Bodywork {
       const x = m.pos[i]; const y = m.pos[i + 1]; const z = m.pos[i + 2];
       const p = paint(x, y, z, m.nor[i], m.nor[i + 1], m.nor[i + 2]);
       const [s, l] = typeof p === 'number' ? [p, 1] : p;
-      this.vert(x * k, y, z, m.nor[i] * k, m.nor[i + 1], m.nor[i + 2], s, l * m.ao[i / 3], weights(x * k, y, z));
+      const ao = m.ao[i / 3];
+      this.vert(x * k, y, z, m.nor[i] * k, m.nor[i + 1], m.nor[i + 2], s, l * (s === S.skin ? 0.62 + 0.38 * ao : ao), weights(x * k, y, z));
     }
     for (let i = 0; i < m.idx.length; i += 3) this.idx.push(base + m.idx[i], base + m.idx[i + (mirror ? 2 : 1)], base + m.idx[i + (mirror ? 1 : 2)]);
+  }
+  /** 并入一份现成的几何 */
+  put(geo: BufferGeometry, m: Matrix4 | [number, number, number], s: S, k = 1, weights: Weights = STILL) {
+    const mat = Array.isArray(m) ? _m4.makeTranslation(...m) : m;
+    const flip = mat.determinant() < 0;
+    const p = geo.getAttribute('position'); const n = geo.getAttribute('normal');
+    const base = this.pos.length / 3;
+    for (let i = 0; i < p.count; i++) {
+      _p3.fromBufferAttribute(p, i).applyMatrix4(mat);
+      _n3.fromBufferAttribute(n, i).transformDirection(mat);
+      this.vert(_p3.x, _p3.y, _p3.z, _n3.x, _n3.y, _n3.z, s, k, weights(_p3.x, _p3.y, _p3.z));
+    }
+    const idx = geo.index ? Array.from(geo.index.array) : Array.from({ length: p.count }, (_, i) => i);
+    for (let i = 0; i < idx.length; i += 3) this.idx.push(base + idx[i], base + idx[i + (flip ? 2 : 1)], base + idx[i + (flip ? 1 : 2)]);
+    geo.dispose();
+    return this;
   }
   /**
    * 贴着曲面走的窄条：拉链、背带、领带、缝线。

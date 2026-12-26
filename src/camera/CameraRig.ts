@@ -13,6 +13,7 @@ export const VIEWS: { id: ViewId; name: string }[] = [
 const _a = new Vector3();
 const _b = new Vector3();
 const _q = new Quaternion();
+const _z = new Vector3(0, 0, 1);
 const _flip = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
 
 export class CameraRig {
@@ -88,6 +89,7 @@ export class CameraRig {
     let fov = 62;
     let near = 0.3;
     model.cabin.visible = this.view !== 'inside';
+    if (this.view === 'inside') model.enter?.();
     if (model.cockpit) model.cockpit.group.visible = this.view === 'inside';
 
     if (this.view === 'near' || this.view === 'far') {
@@ -113,15 +115,15 @@ export class CameraRig {
       cam.lookAt(head.addScaledVector(dir, -4));
       fov = lerp(60, 78, fast);
     } else if (this.view === 'inside' || this.view === 'hood') {
-      if (this.view === 'inside') _a.copy(model.eye);
+      if (this.view === 'inside') { _a.copy(model.eye); if (spec.bike) _a.applyAxisAngle(_z, car.lean); }
       else _a.set(0, spec.bike ? 1.24 : spec.height * 0.66 + (spec.height > 1.7 ? 0.24 : 0.34), spec.bike ? 0.6 : spec.length * 0.2);
       cam.position.copy(_a).applyQuaternion(rot).add(pos);
       _q.copy(rot).multiply(_flip);
       if (spec.bike) _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -car.lean * 0.55));
       _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.lookYaw + this.back * Math.PI));
-      _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -this.lookPitch - (this.view === 'inside' ? 0.07 : 0.03)));
+      _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -this.lookPitch - (this.view === 'inside' ? (spec.bike ? 0.26 : 0.07) : 0.03)));
       cam.quaternion.copy(_q);
-      fov = lerp(this.view === 'inside' ? 68 : 64, 82, fast);
+      fov = lerp(this.view === 'inside' ? (spec.bike ? 74 : 68) : 64, 82, fast);
       near = 0.06;
     } else if (this.view === 'cinema') {
       this.cinema(dt, car, pos);

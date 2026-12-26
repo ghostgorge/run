@@ -161,7 +161,7 @@ export class Post {
         col = max(col + clamp((col - av) * 0.22, -0.12, 0.12), 0.0);
         if (uSpeed > 0.01) {
           // 高速时边缘向外拉丝
-          float k = uSpeed * smoothstep(0.05, 0.42, edge) * 0.055;
+          float k = uSpeed * smoothstep(0.05, 0.42, edge) * 0.055 * smoothstep(1.6, 5.0, viewZ(vUv));
           float j = hash(gl_FragCoord.xy + uTime);
           vec3 s = col; float w = 1.0;
           for (int i = 1; i <= 6; i++) { vec2 q = vUv - c * k * (float(i) - j) / 6.0; s += texture2D(tMap, q).rgb; w += 1.0; }
@@ -172,6 +172,8 @@ export class Post {
           // 亮部是直射光，遮蔽只压暗环境光
           float lum = dot(col, vec3(0.3, 0.59, 0.11));
           ao = mix(ao, 1.0, smoothstep(0.55, 2.2, lum) * 0.75);
+          // 贴着镜头的东西（车内、双手）自带明暗，不再重压一层
+          ao = mix(ao, 1.0, 0.7 * smoothstep(2.4, 1.1, viewZ(vUv)));
           col *= mix(vec3(ao), vec3(1.0), (1.0 - ao) * vec3(0.16, 0.1, 0.08));
         }
         col += texture2D(tBloom, vUv).rgb * 0.17;

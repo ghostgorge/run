@@ -1,9 +1,10 @@
 import {
-  Bone, BufferAttribute, BufferGeometry, CanvasTexture, Group, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Skeleton, SkinnedMesh, SRGBColorSpace,
+  Bone, BufferAttribute, BufferGeometry, CanvasTexture, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Skeleton, SkinnedMesh, SRGBColorSpace,
 } from 'three';
-import { Geo, rgb, type RGB } from '../core/geo';
+import { rgb, type RGB } from '../core/geo';
 import { SUN_DIR } from '../world/sun';
 import { B, type Face, type Hat, type Hold, sculptBody, type Shape } from './body';
+import { type GunShape, gunGeometry } from './guns';
 import { type Bodywork, S } from './sculpt';
 
 /**
@@ -19,6 +20,7 @@ export interface Outfit {
   vest?: number;
   /** 背上的字 */
   label?: string;
+  gloves?: boolean;
   /** 短袖 */
   bare?: boolean;
   bag?: number;
@@ -29,10 +31,13 @@ export const REST: [number, number, number, number][] = [
   [0, 0.93, 0, -1], [0, 1.05, 0, 0], [0, 1.5, 0, 1],
   [0.2, 1.42, 0, 1], [0.2, 1.14, 0, 3], [-0.2, 1.42, 0, 1], [-0.2, 1.14, 0, 5],
   [0.095, 0.91, 0, 0], [0.095, 0.5, 0, 7], [0.095, 0.09, 0, 8], [-0.095, 0.91, 0, 0], [-0.095, 0.5, 0, 10], [-0.095, 0.09, 0, 11],
+  [0.2, 0.925, 0, 4], [-0.2, 0.925, 0, 6],
 ];
 export const LEG = 0.41;
 export const ARM = 0.28;
+/** 肘到掌心、肘到手腕 */
 export const FORE = 0.29;
+export const WRIST = 0.215;
 
 const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 /** 颜色槽对应的颜色 */
@@ -47,7 +52,7 @@ export function palette(o: Outfit): Record<number, RGB> {
 }
 const shape = (o: Outfit): Shape => ({
   hat: o.hat, face: o.face ?? 'a', bare: !!o.bare, zip: o.under !== undefined, vest: o.vest !== undefined, bag: o.bag !== undefined,
-  gear: o.hat === 'helmet', boots: o.belt !== undefined, duty: o.belt !== undefined,
+  gear: o.hat === 'helmet', boots: o.belt !== undefined, duty: o.belt !== undefined, gloves: o.gloves,
 });
 export function pack(g: Bodywork, colors: Record<number, RGB>, skinned = true) {
   const { col, kind } = g.tint(colors);
@@ -65,10 +70,10 @@ export function pack(g: Bodywork, colors: Record<number, RGB>, skinned = true) {
 }
 /** 远近两级的网格粗细 */
 const COARSE = 3;
-function build(key: string, o: Outfit, hold: Hold, far: boolean) {
-  const k = `${key}|${far ? 'far' : hold}`;
+function build(key: string, o: Outfit, hold: Hold, far: boolean, headless = false) {
+  const k = `${key}|${far ? 'far' : hold}${headless ? '|fp' : ''}`;
   let g = cache.get(k);
-  if (!g) cache.set(k, (g = pack(sculptBody(shape(o), far ? 'open' : hold, far ? COARSE : 1), palette(o))));
+  if (!g) cache.set(k, (g = pack(sculptBody(shape(o), far ? 'open' : hold, far ? COARSE : 1, headless), palette(o))));
   return g;
 }
 /** 开局前先把常见的人雕好，免得出场时卡一下 */
@@ -88,26 +93,29 @@ export function bodyMaterial() {
         float isSkin = step(0.5, vKind) * step(vKind, 1.5);
         float isHair = step(1.5, vKind) * step(vKind, 2.5);
         float isEye = step(2.5, vKind) * step(vKind, 3.5);
-        float isHard = step(3.5, vKind);
+        float isHard = step(3.5, vKind) * step(vKind, 4.5);
+        float isMetal = step(4.5, vKind);
         float isCloth = step(vKind, 0.5);
-        float closeK = smoothstep(2.2, 0.5, length(vViewPosition));
-        diffuseColor.rgb *= 1.0 + isCloth * closeK * 0.22 * (sin(vRest.x * 900.0 + vRest.z * 900.0) * sin(vRest.y * 1100.0));`)
+        float closeK = smoothstep(1.1, 0.25, length(vViewPosition));
+        diffuseColor.rgb *= 1.0 + isCloth * closeK * 0.1 * (sin((vRest.x + vRest.z) * 2600.0) * sin(vRest.y * 3000.0));`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
-        roughnessFactor = isEye > 0.5 ? 0.12 : isHard > 0.5 ? 0.46 : isSkin > 0.5 ? 0.56 : isHair > 0.5 ? 0.5 : 0.88;`)
+        roughnessFactor = isEye > 0.5 ? 0.12 : isMetal > 0.5 ? 0.34 : isHard > 0.5 ? 0.46 : isSkin > 0.5 ? 0.56 : isHair > 0.5 ? 0.5 : 0.88;`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = isMetal * 0.85;')
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         {
           vec3 sv = (viewMatrix * vec4(${SUN_DIR.x.toFixed(4)}, ${SUN_DIR.y.toFixed(4)}, ${SUN_DIR.z.toFixed(4)}, 0.0)).xyz;
           float nl = dot(normal, sv);
           float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
           // 皮肤：明暗交界处泛红，布料：边缘一层绒光
-          totalEmissiveRadiance += diffuseColor.rgb * isSkin * vec3(0.5, 0.13, 0.07) * smoothstep(-0.45, 0.05, nl) * smoothstep(0.5, 0.0, nl);
+          totalEmissiveRadiance += diffuseColor.rgb * isSkin * vec3(0.13, 0.035, 0.018) * smoothstep(-0.45, 0.05, nl) * smoothstep(0.5, 0.0, nl);
           totalEmissiveRadiance += diffuseColor.rgb * rim * (isCloth * 0.22 + isSkin * 0.12 + isHair * 0.3);
         }`);
   };
   return m;
 }
-const cloth = bodyMaterial();
-const gunMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 });
+export const cloth = bodyMaterial();
+/** 只投影、不显示 */
+export const GHOST = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const labels = new Map<string, MeshStandardMaterial>();
 function label(text: string) {
   let m = labels.get(text);
@@ -127,32 +135,12 @@ function label(text: string) {
   }
   return m;
 }
-export type GunShape = 'pistol' | 'smg' | 'shotgun';
-const guns = new Map<GunShape, BufferGeometry>();
-/** 枪口朝 +Z，握把在原点 */
-function gunGeometry(k: GunShape) {
-  let g = guns.get(k);
-  if (g) return g;
-  const o = new Geo();
-  const steel = rgb(0x2a2d31); const dark = rgb(0x17191b); const wood = rgb(0x6b4022);
-  const box = (x: number, y: number, z: number, w: number, h: number, d: number, c: RGB) => o.box(x, y - h / 2, z, w, h, d, 0, c, { bottom: true });
-  if (k === 'pistol') { box(0, 0.045, 0.06, 0.028, 0.036, 0.19, steel); box(0, 0.02, 0.05, 0.024, 0.02, 0.13, dark); box(0, -0.03, -0.012, 0.027, 0.105, 0.045, dark); box(0, 0.068, -0.02, 0.006, 0.01, 0.012, dark); box(0, 0.068, 0.145, 0.005, 0.01, 0.008, dark); }
-  if (k === 'smg') { box(0, 0.05, 0.08, 0.04, 0.062, 0.3, steel); box(0, 0.052, 0.28, 0.02, 0.02, 0.12, dark); box(0, -0.035, 0.0, 0.03, 0.11, 0.045, dark); box(0, -0.06, 0.13, 0.026, 0.17, 0.04, dark); box(0, 0.045, -0.15, 0.028, 0.05, 0.18, dark); box(0, 0.095, 0.08, 0.016, 0.024, 0.09, dark); }
-  if (k === 'shotgun') { box(0, 0.05, 0.05, 0.036, 0.055, 0.22, steel); box(0, 0.058, 0.4, 0.024, 0.024, 0.5, dark); box(0, 0.026, 0.36, 0.034, 0.034, 0.2, wood); box(0, 0.02, -0.17, 0.034, 0.07, 0.26, wood); box(0, -0.02, -0.03, 0.03, 0.07, 0.05, wood); }
-  guns.set(k, (g = o.geometry()));
-  return g;
-}
-/** 掉在地上的枪 */
-export const gunMesh = (k: GunShape) => new Mesh(gunGeometry(k), gunMat);
-/** 枪口到握把的距离 */
-export const MUZZLE: Record<GunShape, number> = { pistol: 0.17, smg: 0.35, shotgun: 0.66 };
-
 const IDENTITY = new Matrix4();
 /** 一个可以摆姿势的人 */
 export class Figure {
   readonly root = new Group();
   readonly bones: Bone[];
-  readonly gun = new Mesh(undefined, gunMat);
+  readonly gun = new Mesh(undefined, cloth);
   private held: GunShape | null = null;
   private readonly key: string;
   readonly near: SkinnedMesh;
@@ -196,7 +184,31 @@ export class Figure {
     this.held = k;
     this.gun.visible = !!k;
     if (k) this.gun.geometry = gunGeometry(k);
-    this.near.geometry = build(this.key, this.outfit, !k ? 'open' : k === 'pistol' ? 'pistol' : 'long', false);
+    this.dress(!k ? 'open' : k === 'pistol' ? 'pistol' : 'long');
+  }
+  private grip: Hold = 'open';
+  private fp = false;
+  private ghost: SkinnedMesh | null = null;
+  /** 换手型；第一人称时换成无头的身体，影子仍用完整的 */
+  dress(h: Hold) {
+    this.grip = h;
+    this.near.geometry = build(this.key, this.outfit, h, false, this.fp);
+    if (this.ghost) this.ghost.geometry = build(this.key, this.outfit, h, false);
+  }
+  firstPerson(on: boolean) {
+    if (on === this.fp) return;
+    this.fp = on;
+    if (on && !this.ghost) {
+      this.ghost = new SkinnedMesh(this.near.geometry, GHOST);
+      this.ghost.bind(this.near.skeleton, IDENTITY);
+      this.ghost.castShadow = true;
+      this.ghost.frustumCulled = false;
+      this.root.add(this.ghost);
+    }
+    if (this.ghost) this.ghost.visible = on;
+    this.near.castShadow = !on;
+    this.dress(this.grip);
+    if (on) this.detail(true);
   }
   /** 按离镜头的距离换精细或粗略的身体 */
   detail(near: boolean) { this.near.visible = near; this.far.visible = !near; }

@@ -1,8 +1,10 @@
 import {
-  BoxGeometry, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector3,
+  BoxGeometry, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Vector3,
 } from 'three';
 import { Geo, rgb, type RGB } from '../core/geo';
 import { clamp01, lerp, smoothstep } from '../core/math';
+import { BikeKit, smokedGlass } from './bike';
+import { Cockpit, type Shell } from './cockpit';
 import { decalTexture } from './decals';
 import type { ShapeId, VehicleSpec } from './specs';
 
@@ -438,7 +440,10 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
       if (style !== 'sport') decalPatch(decal, rf, u0, 1, swat ? 0 : 0.5);
     }
   }
-  return { parts, cab, decal };
+  const shell: Shell = {
+    side: cabSide, screen, roof: roofF, body: (sx) => side(sx, false), windows: [...windows].sort((p, q) => p[0] - q[0]), a: za, b: zb, c: zc, d: zd, top: roof, belt: topY(za), floor: y0 + 0.035, half, rearGlass: style === 'pickup' ? 0.2 : 0.06,
+  };
+  return { parts, cab, decal, shell };
 }
 /** 带贴图坐标的薄片；字图集：左半“警察”，右半“特警”；下排白字、上排蓝字 */
 function decalPatch(g: Geo, f: Surf, u0: number, sx: number, v0 = 0) {
@@ -578,9 +583,8 @@ export function limb(g: Geo, a: P3, b: P3, ra: number, rb: number, col: RGB) {
 
 function buildBike(spec: VehicleSpec) {
   const parts = newParts();
-  const rider = new Geo();
-  const helmet = new Geo();
-  const { paint, trim, metal, head, tail, glass } = parts;
+  const { paint, trim, metal, head, tail } = parts;
+  const shield = new Geo();
   const ONE: RGB = [1, 1, 1];
   // 油箱、整流罩、尾部
   loft(paint, [{ z: -0.18, y: 0.8, w: 0.1, h: 0.08 }, { z: -0.05, y: 0.84, w: 0.16, h: 0.12 }, { z: 0.16, y: 0.87, w: 0.19, h: 0.14 }, { z: 0.34, y: 0.86, w: 0.14, h: 0.12 }, { z: 0.42, y: 0.84, w: 0.09, h: 0.08 }], ONE);
@@ -600,38 +604,18 @@ function buildBike(spec: VehicleSpec) {
   // 前叉、车把（随转向一起动）
   const fork = newParts();
   for (const s of [1, -1]) {
-    fork.metal.beam([s * 0.105, spec.wheelR, spec.axleF], [s * 0.105, 0.98, 0.42], 0.045, 0.045, CHROME);
-    fork.trim.beam([s * 0.08, 0.98, 0.42], [s * 0.34, 1.0, 0.33], 0.03, 0.03, BLACK);
-    fork.trim.beam([s * 0.24, 0.99, 0.37], [s * 0.36, 1.0, 0.32], 0.045, 0.045, DARK);
-    trim.beam([s * 0.14, 0.96, 0.52], [s * 0.3, 1.1, 0.46], 0.02, 0.02, BLACK);
-    trim.box(s * 0.31, 1.08, 0.45, 0.13, 0.07, 0.03, 0, BLACK, { bottom: true });
+    // 挡泥板支架；前叉和车把由 bike.ts 雕
+    fork.trim.beam([s * 0.105, spec.wheelR + 0.1, spec.axleF - 0.02], [s * 0.085, spec.wheelR * 2, spec.axleF + 0.02], 0.014, 0.03, BLACK);
   }
   { const f = new Geo(); loft(f, [{ z: -0.2, y: 0, w: 0.09, h: 0.03 }, { z: 0, y: 0.05, w: 0.095, h: 0.03 }, { z: 0.2, y: 0, w: 0.08, h: 0.025 }], ONE); move(f, 0, spec.wheelR * 2 - 0.0, spec.axleF); append(fork.paint, f); }
   // 风挡、灯
-  patch(glass, (u, v) => [u * lerp(0.15, 0.1, v), lerp(0.99, 1.17, v), lerp(0.62, 0.4, v) - 0.1 * u * u], -1, 1, 0, 1, 6, 3, ONE);
-  patch(glass, (u, v) => [u * lerp(0.15, 0.1, v), lerp(0.99, 1.17, v), lerp(0.62, 0.4, v) - 0.1 * u * u - 0.004], -1, 1, 0, 1, 6, 3, ONE, 0, true);
+  patch(shield, (u, v) => [u * lerp(0.16, 0.115, v), lerp(0.965, 1.185, v), lerp(0.66, 0.485, v) - 0.13 * u * u - 0.05 * v * v], -1, 1, 0, 1, 14, 7, ONE);
   for (const s of [1, -1]) head.quad([s * 0.09 - 0.055, 0.79, 0.795], [s * 0.09 + 0.055, 0.79, 0.795], [s * 0.1 + 0.05, 0.87, 0.74], [s * 0.1 - 0.05, 0.87, 0.74]);
   tail.box(0, 0.93, -0.93, 0.12, 0.04, 0.03, 0, ONE, { bottom: true });
   metal.box(0, 0.62, -0.93, 0.2, 0.13, 0.015, 0.0, rgb(0xe8c02c), { bottom: true });
   trim.beam([0, 0.9, -0.84], [0, 0.72, -0.94], 0.12, 0.02, BLACK);
 
-  // 骑手
-  const jacket = rgb(0x23272c); const jeans = rgb(0x2c3b52); const glove = rgb(0x141517); const boot = rgb(0x2a2018);
-  loft(rider, [{ z: -0.4, y: 0.97, w: 0.15, h: 0.1 }, { z: -0.3, y: 1.05, w: 0.165, h: 0.13 }, { z: -0.14, y: 1.18, w: 0.18, h: 0.13 }, { z: 0.02, y: 1.29, w: 0.2, h: 0.12 }, { z: 0.1, y: 1.34, w: 0.13, h: 0.08 }], jacket);
-  for (const s of [1, -1]) {
-    limb(rider, [s * 0.19, 1.31, 0.02], [s * 0.3, 1.1, 0.12], 0.07, 0.055, jacket);
-    limb(rider, [s * 0.3, 1.1, 0.12], [s * 0.3, 1.02, 0.33], 0.052, 0.042, jacket);
-    limb(rider, [s * 0.3, 1.02, 0.33], [s * 0.3, 1.01, 0.38], 0.05, 0.045, glove);
-    limb(rider, [s * 0.12, 0.96, -0.32], [s * 0.21, 0.8, 0.1], 0.1, 0.07, jeans);
-    limb(rider, [s * 0.21, 0.8, 0.1], [s * 0.18, 0.46, -0.24], 0.068, 0.05, jeans);
-    limb(rider, [s * 0.19, 0.4, -0.26], [s * 0.2, 0.37, -0.08], 0.055, 0.045, boot);
-  }
-  const sp = new SphereGeometry(1, 20, 14);
-  const h = new Geo().add(sp, ONE); mapGeo(h, (x, y, z, n) => (n ? [x, y, z] : [x * 0.135, 1.5 + y * 0.15, 0.17 + z * 0.165])); append(helmet, h);
-  const visor = new Geo();
-  patch(visor, (u, v) => [Math.sin(u) * 0.139, 1.5 + v * 0.075, 0.17 + Math.cos(u) * 0.17], -1.15, 1.15, -0.55, 0.75, 10, 3, BLACK);
-  append(rider, visor);
-  return { parts, fork, rider, helmet };
+  return { parts, fork, glass: shield };
 }
 
 // ───────────────────────── 组装 ─────────────────────────
@@ -663,7 +647,10 @@ export interface VehicleModel {
   mats: CarMaterials;
   fork?: Group;
   rider?: Group;
+  kit?: BikeKit;
   cockpit?: Cockpit;
+  /** 进入车内视角 */
+  enter?(): Cockpit;
   /** 驾驶员眼睛位置 */
   eye: Vector3;
   setColor(hex: number): void;
@@ -701,14 +688,13 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
     model.fork = new Group();
     addParts(model.fork, b.fork, mats);
     body.add(model.fork);
-    const rider = new Group();
-    const rm = new Mesh(b.rider.geometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
-    const hm = new Mesh(b.helmet.geometry(), mats.paint);
-    rm.castShadow = hm.castShadow = true;
-    rider.add(rm, hm);
-    cabin.add(rider);
-    model.rider = rider;
-    model.eye.set(0, 1.42, -0.14);
+    const shield = new Mesh(b.glass.geometry(), smokedGlass);
+    shield.renderOrder = 7;
+    body.add(shield);
+    model.kit = new BikeKit(spec, body, model.fork, color);
+    body.add(model.kit.rider);
+    model.rider = model.kit.rider;
+    model.eye.copy(BikeKit.EYE);
     // 前后各一个真实的轮子
     for (let i = 0; i < 2; i++) {
       const hub = new Group();
@@ -720,7 +706,7 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
     }
   } else {
     const sh = SHAPES[spec.shape ?? spec.id]!;
-    const { parts, cab, decal } = buildCar(spec, sh);
+    const { parts, cab, decal, shell } = buildCar(spec, sh);
     addParts(body, parts, mats);
     addParts(cabin, cab, mats);
     if (decal.idx.length) {
@@ -742,10 +728,12 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
       model.wheels.push(hub);
     }
     const { a, b, roof, half } = sh.cab;
-    model.eye.set(half * 0.56, Math.min(roof - 0.19, curve(sh.top, a) + 0.32), Math.min(b - 0.05, a - 0.78));
-    model.cockpit = createCockpit(spec, sh, model.eye);
-    model.cockpit.group.visible = false;
-    body.add(model.cockpit.group);
+    model.eye.set(half * 0.56, Math.min(roof - 0.155, curve(sh.top, a) + (spec.shape === 'truck' ? 0.42 : 0.32)), Math.min(b - 0.05, a - 0.78));
+    // 第一次坐进去时才造内饰
+    model.enter = () => {
+      if (!model.cockpit) { model.cockpit = new Cockpit(spec, shell, model.eye); body.add(model.cockpit.group); }
+      return model.cockpit;
+    };
   }
   return model;
 }
@@ -769,90 +757,4 @@ export function fleetGeometry(spec: VehicleSpec) {
     /** 警灯位置 */
     beacon: { y: roof + 0.1, z: (b + c) / 2 + 0.1, x: spec.width * 0.17 },
   };
-}
-
-// ───────────────────────── 车内 ─────────────────────────
-
-export interface Cockpit { group: Group; wheel: Group; speed: Object3D; rpm: Object3D }
-function createCockpit(spec: VehicleSpec, sh: CarShape, eye: Vector3): Cockpit {
-  const group = new Group();
-  const g = new Geo();
-  const { a, b, roof, half } = sh.cab;
-  const belt = curve(sh.top, a);
-  const lx = half * 1.28;
-  const dashZ = eye.z + 0.6;
-  const LEATHER = rgb(0x4a4039); const SOFT = rgb(0x33373b);
-  const top = belt + 0.015;
-  // 仪表台：上沿、斜面、立面
-  const prof: [number, number][] = [[a - 0.02, top], [dashZ + 0.06, top + 0.035], [dashZ, top - 0.01], [dashZ - 0.05, top - 0.16], [dashZ + 0.04, top - 0.42]];
-  for (let i = 0; i < prof.length - 1; i++) {
-    const [z0, y0] = prof[i]; const [z1, y1] = prof[i + 1];
-    g.quad([lx, y0, z0], [-lx, y0, z0], [-lx, y1, z1], [lx, y1, z1], undefined, i < 2 ? SOFT : LEATHER);
-  }
-  // 仪表罩
-  const ex = eye.x;
-  loftHood(g, ex, top + 0.02, dashZ - 0.03, SOFT);
-  // A 柱、门板、车顶前沿
-  for (const s of [1, -1]) {
-    g.beam([s * half * 1.24, belt, a - 0.05], [s * half * 0.98, roof - 0.04, b + 0.02], 0.07, 0.07, SOFT);
-    g.beam([s * half * 0.98, roof - 0.04, b + 0.02], [s * half * 0.98, roof - 0.04, b - 1.2], 0.06, 0.07, SOFT);
-    g.quad(s > 0 ? [lx, belt - 0.5, a] : [-lx, belt - 0.5, eye.z - 0.6], s > 0 ? [lx, belt - 0.5, eye.z - 0.6] : [-lx, belt - 0.5, a], s > 0 ? [lx, belt - 0.02, eye.z - 0.6] : [-lx, belt - 0.02, a], s > 0 ? [lx, belt - 0.02, a] : [-lx, belt - 0.02, eye.z - 0.6], undefined, LEATHER);
-  }
-  g.quad([half, roof - 0.035, b + 0.05], [-half, roof - 0.035, b + 0.05], [-half, roof - 0.035, b - 1.4], [half, roof - 0.035, b - 1.4], undefined, rgb(0x5b564e));
-  g.beam([-half, roof - 0.05, b + 0.03], [half, roof - 0.05, b + 0.03], 0.05, 0.05, SOFT);
-  // 中控屏与后视镜
-  g.box(0, top - 0.17, dashZ - 0.06, 0.3, 0.19, 0.03, Math.PI, BLACK, { bottom: true });
-  g.beam([0, roof - 0.05, b - 0.05], [0, roof - 0.13, b - 0.08], 0.02, 0.02, BLACK);
-  g.box(0, roof - 0.2, b - 0.1, 0.26, 0.08, 0.03, 0, BLACK, { bottom: true });
-  const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: 2 });
-  group.add(new Mesh(g.geometry(), mat));
-  const screen = new Geo();
-  screen.quad([0.13, top - 0.155, dashZ - 0.077], [-0.13, top - 0.155, dashZ - 0.077], [-0.13, top + 0.005, dashZ - 0.077], [0.13, top + 0.005, dashZ - 0.077], undefined, [0.012, 0.045, 0.065]);
-  screen.quad([0.13, top - 0.155, dashZ - 0.078], [0.03, top - 0.155, dashZ - 0.078], [0.03, top - 0.06, dashZ - 0.078], [0.13, top - 0.06, dashZ - 0.078], undefined, [0.2, 0.24, 0.25]);
-  screen.quad([0.12, roof - 0.19, b - 0.118], [-0.12, roof - 0.19, b - 0.118], [-0.12, roof - 0.13, b - 0.118], [0.12, roof - 0.13, b - 0.118], undefined, [0.3, 0.36, 0.4]);
-  const glow = new MeshBasicMaterial({ vertexColors: true, fog: false });
-  const sm = new Mesh(screen.geometry(), glow);
-  group.add(sm);
-  // 仪表：两个表盘 + 指针
-  const needle = (x: number) => {
-    const d = new Geo();
-    const c = d.v(x, top - 0.045, dashZ - 0.075, 0, 0, -1, 0, 0, [0.02, 0.022, 0.026]);
-    for (let i = 0; i <= 24; i++) { const q = (i / 24) * Math.PI * 2; d.v(x + Math.cos(q) * 0.058, top - 0.045 + Math.sin(q) * 0.058, dashZ - 0.075, 0, 0, -1, 0, 0, [0.02, 0.022, 0.026]); }
-    for (let i = 0; i < 24; i++) d.idx.push(c, c + i + 2, c + i + 1);
-    for (let i = 0; i <= 8; i++) { const q = (225 - i * 33.75) * (Math.PI / 180); const k = -Math.cos(q); d.beam([x + k * 0.046, top - 0.045 + Math.sin(q) * 0.046, dashZ - 0.077], [x + k * 0.055, top - 0.045 + Math.sin(q) * 0.055, dashZ - 0.077], 0.003, 0.004, [0.85, 0.86, 0.84]); }
-    const face = new Mesh(d.geometry(), glow);
-    group.add(face);
-    const n = new Geo();
-    n.box(0, 0, 0, 0.005, 0.05, 0.002, 0, [1.4, 0.12, 0.05], { bottom: true });
-    const m = new Mesh(n.geometry(), glow);
-    m.position.set(x, top - 0.045, dashZ - 0.08);
-    group.add(m);
-    return m;
-  };
-  const speed = needle(ex + 0.072);
-  const rpm = needle(ex - 0.072);
-  // 方向盘
-  const wheel = new Group();
-  const wgeo = new Geo();
-  wgeo.add(new TorusGeometry(0.175, 0.0155, 10, 36), rgb(0x1a1b1d));
-  wgeo.box(0, -0.045, -0.01, 0.13, 0.085, 0.03, 0, rgb(0x212326), { bottom: true });
-  wgeo.beam([-0.17, 0.0, 0], [0.17, 0.0, 0], 0.02, 0.03, rgb(0x3a3e43));
-  wgeo.beam([0, 0, 0], [0, -0.17, 0], 0.03, 0.02, rgb(0x3a3e43));
-  wheel.add(new Mesh(wgeo.geometry(), mat));
-  wheel.position.set(ex, top - 0.13, dashZ - 0.2);
-  wheel.rotation.x = 0.32;
-  const spinner = new Group();
-  spinner.add(wheel.children[0]);
-  wheel.add(spinner);
-  group.add(wheel);
-  group.traverse((o) => { if ((o as Mesh).isMesh) o.receiveShadow = true; });
-  return { group, wheel: spinner, speed, rpm };
-}
-function loftHood(g: Geo, x: number, y: number, z: number, col: RGB) {
-  const n = 12;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI; const b = ((i + 1) / n) * Math.PI;
-    const p = (q: number, dz: number): P3 => [x + Math.cos(q) * 0.17, y - 0.07 + Math.sin(q) * 0.085, z + dz];
-    g.quad(p(a, 0.13), p(b, 0.13), p(b, -0.05), p(a, -0.05), undefined, col);
-  }
 }

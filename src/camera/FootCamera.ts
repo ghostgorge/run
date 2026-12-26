@@ -4,11 +4,13 @@ import { GROUPS, type Physics, RAPIER } from '../core/physics';
 import { settings } from '../core/settings';
 import type { Player } from '../foot/Player';
 
-const VIEWS = [{ name: '右肩', side: 1, back: 2.9, up: 0 }, { name: '左肩', side: -1, back: 2.9, up: 0 }, { name: '拉远', side: 0.55, back: 5.4, up: 0.25 }] as const;
+const VIEWS = [{ name: '右肩', side: 1, back: 2.9, up: 0 }, { name: '左肩', side: -1, back: 2.9, up: 0 }, { name: '拉远', side: 0.55, back: 5.4, up: 0.25 }, { name: '第一人称', side: 0, back: 0, up: 0 }] as const;
+const FIRST = 3;
 const _a = new Vector3();
 const _b = new Vector3();
 const _c = new Vector3();
 const UP = new Vector3(0, 1, 0);
+const SPRINT = 6.5;
 const _probe = new RAPIER.Ball(0.17);
 const _id = { x: 0, y: 0, z: 0, w: 1 };
 
@@ -32,6 +34,15 @@ export class FootCamera {
   hidden = false;
 
   constructor(private readonly physics: Physics) {}
+  /** 正在用第一人称（倒下后会自动退到身后） */
+  first = false;
+  /** 第一人称时枪前的空当，0 为贴墙 */
+  blocked = 0;
+  private roll = 0;
+  private lean = 0;
+  private readonly head = new Vector3(0, 1.64, 0.08);
+  get wantsFirst() { return this.view === FIRST; }
+  use(first: boolean) { if (first !== this.wantsFirst) this.view = first ? FIRST : 0; }
   cycle() { this.view = (this.view + 1) % VIEWS.length; return VIEWS[this.view].name; }
   snap(p: Player, yaw = p.walker.yaw) { this.yaw = yaw; this.pitch = -0.1; this.y = p.pos.y; this.dist = 2.4; this.zoom = 0; }
   bump(k: number) { if (settings.shake) this.shake = Math.min(1, this.shake + k); }
@@ -49,6 +60,8 @@ export class FootCamera {
     this.zoom = damp(this.zoom, p.aiming ? 1 : 0, 13, dt);
     this.kick = damp(this.kick, 0, 7, dt);
     const w = p.walker;
+    this.first = this.wantsFirst && !p.dead;
+    if (this.first) { this.inside(dt, cam, p, pos); return; }
     // 贴着掩体探身时，镜头换到探出去的那一侧
     const side = p.peek ? -p.peek : v.side;
     this.side = damp(this.side, side, 9, dt);
@@ -95,6 +108,56 @@ export class FootCamera {
     cam.near = 0.12;
     cam.updateProjectionMatrix();
   }
+  /** 第一人称：镜头在眼睛的位置，随头部轻微起伏 */
+  private inside(dt: number, cam: PerspectiveCamera, p: Player, pos: Vector3) {
+    const w = p.walker;
+    this.y = Math.abs(this.y - pos.y) > 3 ? pos.y : damp(this.y, pos.y, 22, dt);
+    const s = Math.sin(this.yaw); const c = Math.cos(this.yaw);
+    const down = w.down > 0;
+    const up = down ? 0.42 : w.swimming ? 1.5 : w.climb ? 1.35 : 1.655 - 0.5 * w.crouch;
+    this.head.y = damp(this.head.y, up, 11, dt);
+    // 跑动时上下左右的摆动
+    const v = Math.min(1, w.speed / SPRINT);
+    this.stride += w.grounded ? w.speed * dt : 0;
+    const on = settings.shake ? v * (1 - this.zoom * 0.8) : 0;
+    const bob = -Math.abs(Math.sin(this.stride * 2.05)) * 0.034 * on;
+    const swing = Math.cos(this.stride * 2.05) * 0.017 * on;
+    // 探身：沿墙边挪出去；镜头前移量不能穿墙
+    this.lean = damp(this.lean, p.peek, 10, dt);
+    const fwd = 0.1 + v * 0.05;
+    const base = _a.set(pos.x, this.y + this.head.y + bob, pos.z);
+    const f = this.sweep(base, _b.set(s, 0, c), fwd);
+    base.addScaledVector(_b, f);
+    _b.set(c * Math.sign(this.lean || 1), 0, -s * Math.sign(this.lean || 1));
+    base.addScaledVector(_b, this.sweep(base, _b, Math.abs(this.lean) * 0.3));
+    base.x += c * swing; base.z -= s * swing;
+    const pitch = clamp(this.pitch + this.kick, -1.35, 1.2);
+    const cp = Math.cos(pitch);
+    cam.position.copy(base);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(base.x + s * cp, base.y + Math.sin(pitch), base.z + c * cp);
+    this.roll = damp(this.roll, (down ? 0.75 : 0) - this.lean * 0.13 - (p.vel.x * c - p.vel.z * s) * 0.006, 8, dt);
+    cam.rotateZ(-this.roll + swing * 0.25);
+    this.shake = damp(this.shake, 0, 6, dt);
+    if (this.shake > 0.002) { cam.rotateX(Math.sin(this.time * 51) * this.shake * 0.02); cam.rotateY(Math.sin(this.time * 43) * this.shake * 0.02); }
+    // 面前有墙就把枪收起来
+    const room = this.reach(base, _b.set(s * cp, Math.sin(pitch), c * cp), 1);
+    this.blocked = damp(this.blocked, clamp((0.88 - room) / 0.45, 0, 1), 12, dt);
+    this.hidden = false;
+    this.dist = 0.4;
+    const gun = p.arsenal.weapon.shape;
+    cam.fov = damp(cam.fov, 72 - (gun === 'smg' ? 26 : 20) * this.zoom + (w.speed > 5.4 ? 5 : 0), 12, dt);
+    cam.near = 0.045;
+    cam.updateProjectionMatrix();
+  }
+  private stride = 0;
+  private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private reach(from: Vector3, dir: Vector3, max: number) {
+    this.ray.origin = { x: from.x, y: from.y, z: from.z };
+    this.ray.dir = { x: dir.x, y: dir.y, z: dir.z };
+    return this.physics.world.castRay(this.ray, max, true, undefined, GROUPS.ray)?.timeOfImpact ?? max;
+  }
+  get aimK() { return this.zoom; }
   /** 小球扫一段，返回能走多远 */
   private sweep(from: Vector3, dir: Vector3, max: number) {
     if (max < 0.01) return 0;

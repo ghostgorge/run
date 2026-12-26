@@ -87,7 +87,7 @@ export class World {
   private readonly dress: { mesh: Mesh; x: number; z: number; r: number }[] = [];
   /** 细节距离的倍率 */
   reach = 1;
-  private grass: Grass | null = null;
+  grass: Grass | null = null;
   /** 近处草丛的范围与密度，0 为不画 */
   setGrass(cells: number, per: number) {
     if (this.grass) { this.grass.mesh.removeFromParent(); this.grass.mesh.dispose(); this.grass = null; }

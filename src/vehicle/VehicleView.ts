@@ -11,6 +11,9 @@ export class VehicleView {
   readonly pos = new Vector3();
   readonly rot = new Quaternion();
   lights = true;
+  /** 摩托：正在用第一人称 / 离镜头近 */
+  first = false;
+  near = true;
   private brake = 0;
 
   constructor(readonly car: VehiclePhysics, color: number) { this.model = createVehicleModel(car.spec, color); }
@@ -36,8 +39,7 @@ export class VehicleView {
         w.rotateX(a.spin + a.spinRate * lag);
         w.scale.setScalar(a.flat ? 0.86 : 1);
       }
-      if (m.fork) m.fork.rotation.y = 0;
-      if (m.rider) { m.rider.rotation.z = car.lean * 0.12; m.rider.position.z = 0; }
+      m.kit?.update(car, dt, this.first, this.near);
     } else {
       car.wheels.forEach((w, i) => {
         const g = m.wheels[i];
@@ -52,12 +54,7 @@ export class VehicleView {
     m.mats.tail.emissiveIntensity = (this.lights ? 0.45 : 0.08) + this.brake * 4.2;
     m.mats.head.emissiveIntensity = this.lights ? 2.2 : 0.12;
     const c = m.cockpit;
-    if (c?.group.visible) {
-      c.wheel.rotation.z = -car.steer * 5.2;
-      const A = (Math.PI * 3) / 4;
-      c.speed.rotation.z = -A + Math.min(1, car.kmh / (s.topSpeed * 1.08)) * A * 2;
-      c.rpm.rotation.z = -A + Math.min(1, car.rpm) * A * 2;
-    }
+    if (c?.group.visible) c.update(car, dt);
   }
   /** 警灯：左右交替，各闪两下 */
   flash(time: number, on: boolean, glows: Glows) {
@@ -74,6 +71,8 @@ export class VehicleView {
   }
   dispose() {
     this.model.root.removeFromParent();
+    this.model.cockpit?.dispose();
+    this.model.kit?.dispose();
     this.model.root.traverse((o) => { const m = o as unknown as { geometry?: { dispose(): void } }; m.geometry?.dispose(); });
   }
 }

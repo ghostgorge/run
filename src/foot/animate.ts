@@ -1,6 +1,7 @@
 import { type Bone, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep, wrapAngle } from '../core/math';
-import { ARM, B, type Figure, FORE, LEG, REST } from './figure';
+import { ARM, B, type Figure, FORE, LEG, REST, WRIST } from './figure';
+import { FOREND, SIGHT } from './guns';
 
 /** 摆姿势需要的全部信息；由玩家、警察、路人各自填写 */
 export interface Stance {
@@ -29,8 +30,14 @@ export interface Stance {
   kick: number;
   /** 掩体：-1 / 1 为贴墙时身体偏向 */
   hug: number;
+  /** 第一人称：镜头在脚底坐标系（已去掉朝向）里的位置；枪跟着镜头走 */
+  eye: Vector3 | null;
+  /** 第一人称举枪瞄准 0..1 */
+  sight: number;
+  /** 枪前面有墙 0..1：收枪 */
+  blocked: number;
 }
-export const stance = (): Stance => ({ vx: 0, vz: 0, vy: 0, yaw: 0, crouch: 0, aim: 0, aimYaw: 0, aimPitch: 0, grounded: true, swimming: false, climb: null, down: 0, out: false, surrender: 0, reach: 0, reload: 0, kick: 0, hug: 0 });
+export const stance = (): Stance => ({ vx: 0, vz: 0, vy: 0, yaw: 0, crouch: 0, aim: 0, aimYaw: 0, aimPitch: 0, grounded: true, swimming: false, climb: null, down: 0, out: false, surrender: 0, reach: 0, reload: 0, kick: 0, hug: 0, eye: null, sight: 0, blocked: 0 });
 
 const V = () => new Vector3();
 const _d = V(); const _p = V(); const _u = V(); const _x = V(); const _y = V(); const _z = V(); const _t = V(); const _s = V();
@@ -66,6 +73,24 @@ function basis(dir: Vector3, out: Quaternion) {
 const HIP = [new Vector3(REST[B.thighL][0], REST[B.thighL][1] - REST[B.hips][1], 0), new Vector3(REST[B.thighR][0], REST[B.thighR][1] - REST[B.hips][1], 0)];
 const SHOULDER = [new Vector3(0.2, REST[B.armL][1] - REST[B.spine][1], 0), new Vector3(-0.2, REST[B.armR][1] - REST[B.spine][1], 0)];
 const KNEE = new Vector3(0, 0, 1);
+
+/** 手的朝向：指尖朝 fingers、掌心朝 palm。side 为 1 是左手 */
+export function palmFacing(side: 1 | -1, fingers: Vector3, palm: Vector3, out: Quaternion) {
+  _y.copy(fingers).negate().normalize();
+  _x.copy(palm).multiplyScalar(-side).addScaledVector(_y, palm.dot(_y) * side).normalize();
+  _z.crossVectors(_x, _y);
+  return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
+}
+/** 握住东西时，圆柱中心在手骨坐标里的位置 */
+export const gripPoint = (side: 1 | -1, out: Vector3) => out.set(-0.025 * side, -0.082, 0.004);
+const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+/** 右手握枪、左手托枪，在枪的坐标里 */
+const HOLD_R = palmFacing(-1, v(0, -0.24, 0.97), v(1, 0, 0), new Quaternion());
+const HOLD_L = palmFacing(1, v(-0.32, -0.34, 0.88), v(-1, 0.1, -0.2), new Quaternion());
+const HOLD_LONG = palmFacing(1, v(-0.72, 0.18, 0.62), v(0.05, 1, 0.1), new Quaternion());
+const AT_R = v(0, -0.032, -0.031);
+const AT_L = v(0.02, -0.044, -0.004);
+const _g = V(); const _gq = new Quaternion(); const _w = V(); const _h = new Quaternion(); const _f = new Quaternion(); const _c = V();
 const _foot = V(); const _hand = V(); const _pole = V(); const _hips = V();
 
 /** 每个人一份：记住步态相位和各种平滑量 */
@@ -85,6 +110,11 @@ export class Animator {
   private hug = 0;
   private dirX = 0;
   private dirZ = 1;
+  private fpv = 0;
+  private sway = 0;
+  private swayUp = 0;
+  private lastYaw = 0;
+  private lastPitch = 0;
 
   /** 立即贴合目标姿态，出现时不会有过渡 */
   snap(s: Stance) { this.fall = s.down > 0 ? 1 : 0; this.crouch = s.crouch; this.aim = s.aim; this.swim = s.swimming ? 1 : 0; }
@@ -185,7 +215,15 @@ export class Animator {
     // ── 手臂 ──
     const armed = fig.weapon;
     const long = armed === 'smg' || armed === 'shotgun';
-    for (const i of [0, 1]) {
+    const free = s.eye && armed && !s.surrender && !swim && s.climb === null && fall < 0.2 && s.reach < 0.1 ? 1 : 0;
+    this.fpv = s.eye ? damp(this.fpv, free, 12, dt) : 0;
+    const carry = long && !this.hands ? (1 - aim) * (1 - this.fpv) : 0;
+    // 双手应该离开枪的程度
+    const loose = Math.max(this.hands, swim, fall, s.climb !== null ? 1 : 0, s.reach);
+    /** 枪由手臂姿势摆到位的程度 */
+    const level = armed ? Math.max(long ? 1 : aim, this.fpv) * (1 - loose) : 0;
+    if (armed) this.gunPose(s, long, aim, carry, pitch, dt, fig);
+    for (const i of [1, 0]) {
       const left = i === 0;
       const side = left ? 1 : -1;
       const w = left ? -swing : swing;
@@ -198,28 +236,6 @@ export class Animator {
       _hand.add(_t);
       _hand.x += side * out * 0.55 - side * run * 0.12;
       _pole.set(side * 0.35, -0.2, -1);
-      // 拿着长枪：双手端在身前
-      const carry = long && !this.hands ? 1 - aim : 0;
-      if (carry > 0) {
-        const j = Math.sin(this.phase * Math.PI * 4) * 0.012 * move;
-        _t.set(left ? -0.12 : 0.13, left ? -0.22 + j : -0.33 + j, left ? 0.36 : 0.13);
-        _hand.lerp(_t, carry);
-      }
-      if (aim > 0.01) {
-        // 手的位置：抬到眼前，随俯仰上下转
-        const reach = long ? (left ? 0.5 : 0.2) : left ? 0.44 : 0.47;
-        const drop = long ? (left ? -0.03 : -0.07) : left ? -0.005 : 0.02;
-        const pc = Math.cos(pitch * 0.65); const ps = Math.sin(pitch * 0.65);
-        const kick = s.kick * 0.05;
-        _t.set(long ? (left ? -0.09 : 0.11) - (left ? 0 : 0.01) : left ? -0.18 : 0.185, drop * pc + (reach - kick) * ps + 0.05 + s.kick * 0.02, (reach - kick) * pc - drop * ps);
-        _hand.lerp(_t, aim);
-        _pole.set(side * 0.7, -1, -0.35);
-      }
-      if (s.reload > 0 && armed) {
-        // 左手下去拿弹匣再装回去
-        const r = Math.sin(clamp01(s.reload) * Math.PI);
-        if (left) _hand.lerp(_t.set(-0.1, -0.42, 0.14), r); else _hand.lerp(_t.set(0.13, -0.16, 0.3), r * 0.9);
-      }
       if (s.reach > 0) _hand.lerp(_t.set(-side * 0.06, 0.0, 0.52), s.reach);
       if (air > 0.01) _hand.lerp(_t.set(side * 0.22, -0.3, left ? -0.1 : 0.22), air * 0.7 * (1 - aim));
       if (s.climb !== null) { const c = Math.sin(clamp01(s.climb * 1.3) * Math.PI); _hand.lerp(_t.set(-side * 0.02, lerp(0.3, -0.35, s.climb), 0.36), c); }
@@ -232,8 +248,56 @@ export class Animator {
       if (fall > 0.01) _hand.lerp(_t.set(side * (left ? 0.3 : 0.18), left ? -0.28 : 0.2, left ? 0.02 : 0.1), fall);
       _s.copy(SHOULDER[i]);
       _hand.add(_s);
-      solve(b[left ? B.armL : B.armR], b[left ? B.foreL : B.foreR], _s, _hand, _pole, ARM, FORE, -1);
-      if (!left && armed) this.point(fig, long ? 1 : aim, long ? carry : 0, pitch, s);
+      const armB = b[left ? B.armL : B.armR]; const foreB = b[left ? B.foreL : B.foreR]; const handB = b[left ? B.handL : B.handR];
+      solve(armB, foreB, _s, _hand, _pole, ARM, FORE, -1);
+      handB.quaternion.identity();
+      if (!armed) continue;
+      // 先按自然摆臂算出手的朝向，再和“握住枪”的位置混合
+      _f.copy(armB.quaternion).multiply(foreB.quaternion);
+      let k = level;
+      if (left) {
+        if (!long) k *= smoothstep(0.35, 0.9, Math.max(aim, this.fpv));
+        _h.copy(_gq).multiply(long ? HOLD_LONG : HOLD_L);
+        _c.copy(long ? _t.set(0, armed === 'shotgun' ? 0.006 : 0.014, FOREND[armed!]) : AT_L);
+      } else {
+        // 手枪没举起来时垂在手里：枪口顺着小臂
+        _h.copy(_f).multiply(_q2.copy(HOLD_R).invert());
+        _gq.slerp(_h, 1 - k);
+        _h.copy(_gq).multiply(HOLD_R);
+        _c.copy(AT_R);
+      }
+      _c.applyQuaternion(_gq);
+      gripPoint(side, _t).applyQuaternion(_h);
+      _w.copy(_g).add(_c).sub(_t);
+      if (left && s.reload > 0) {
+        // 左手下去拿弹匣再装回去
+        const r = Math.sin(clamp01(s.reload) * Math.PI);
+        _w.lerp(_t.set(0.08, -0.2, 0.2), smoothstep(0, 0.75, r));
+        _h.slerp(_f, smoothstep(0.2, 0.9, r) * 0.7);
+      }
+      if (k > 0.001) {
+        // 手腕的自然位置
+        _t.set(0, -WRIST, 0).applyQuaternion(_f).add(_u.set(0, -ARM, 0).applyQuaternion(armB.quaternion)).add(_s);
+        _w.lerpVectors(_t, _w, k);
+        _h.slerp(_f, 1 - k);
+        _pole.set(side * 0.7, -1, -0.35);
+        if (this.fpv > 0.01) _pole.lerp(_u.set(side * 0.55, -1 - s.aimPitch * 1.1, -0.1 + Math.min(0, s.aimPitch) * 0.7), this.fpv);
+        solve(armB, foreB, _s, _w, _pole, ARM, WRIST, -1);
+        _f.copy(armB.quaternion).multiply(foreB.quaternion).invert();
+        handB.quaternion.copy(_f).multiply(_h);
+      }
+      if (!left) {
+        // 枪跟着右手走
+        const g = fig.gun;
+        _f.copy(armB.quaternion).multiply(foreB.quaternion);
+        _t.set(0, -WRIST, 0).applyQuaternion(_f).add(_u.set(0, -ARM, 0).applyQuaternion(armB.quaternion)).add(_s);
+        _f.multiply(handB.quaternion);
+        gripPoint(-1, _u).applyQuaternion(_f);
+        _gq.copy(_f).multiply(_q2.copy(HOLD_R).invert());
+        _g.copy(_t).add(_u).sub(_c.copy(AT_R).applyQuaternion(_gq));
+        g.position.copy(_g);
+        g.quaternion.copy(_gq);
+      }
     }
 
     // ── 全身：倒地、游泳时放平 ──
@@ -249,20 +313,98 @@ export class Animator {
   sink = 0;
   shift = 0;
 
-  /** 枪握在右手里：举枪时指向前方，否则顺着小臂 */
-  private point(fig: Figure, level: number, carry: number, pitch: number, s: Stance) {
-    const g = fig.gun;
+  /** 枪应该在的位置与朝向（胸腔坐标），写进 _g、_gq */
+  private gunPose(s: Stance, long: boolean, aim: number, carry: number, pitch: number, dt: number, fig: Figure) {
     const b = fig.bones;
-    // 右手在胸腔坐标里的位置
-    _q1.copy(b[B.armR].quaternion);
-    _s.set(0, -ARM, 0).applyQuaternion(_q1).add(SHOULDER[1]);
-    _q2.copy(_q1).multiply(b[B.foreR].quaternion);
-    _t.set(0, -FORE - 0.01, 0.012).applyQuaternion(_q2);
-    g.position.copy(_s).add(_t);
-    // 顺着小臂：枪口沿 -Y
-    _q2.multiply(_qi.setFromAxisAngle(X, Math.PI / 2));
-    _e.set(-pitch * 0.65 - s.kick * 0.12 + carry * 0.35 - s.reload * 0.3, carry * 0.95, 0, 'YXZ');
+    const pc = Math.cos(pitch * 0.65); const ps = Math.sin(pitch * 0.65);
+    const reach = (long ? 0.2 : 0.47) - s.kick * 0.05;
+    const drop = long ? -0.05 : 0.02;
+    _g.set(long ? 0.1 : 0.185, drop * pc + reach * ps + 0.05 + s.kick * 0.02, reach * pc - drop * ps);
+    if (carry > 0) {
+      const j = Math.sin(this.phase * Math.PI * 4) * 0.012 * this.move;
+      _g.lerp(_t.set(0.12, -0.28 + j, 0.16), carry);
+    }
+    if (s.reload > 0) _g.lerp(_t.set(0.12, -0.12, long ? 0.2 : 0.34), Math.sin(clamp01(s.reload) * Math.PI) * 0.8);
+    _g.add(SHOULDER[1]);
+    _e.set(-pitch * 0.65 - s.kick * 0.12 + carry * 0.35 - s.reload * (1 - s.reload) * 1.4, carry * 0.95, 0, 'YXZ');
+    _gq.setFromEuler(_e);
+    const k = this.fpv;
+    if (k <= 0 || !s.eye) return;
+    // 第一人称：在镜头坐标里摆枪，再换算到胸腔坐标
+    const shape = fig.weapon!;
+    const off = wrapAngle(s.aimYaw - s.yaw);
+    const dy = clamp(wrapAngle(s.aimYaw - this.lastYaw) / Math.max(dt, 1e-3), -6, 6);
+    const dp = clamp((s.aimPitch - this.lastPitch) / Math.max(dt, 1e-3), -5, 5);
+    this.lastYaw = s.aimYaw; this.lastPitch = s.aimPitch;
+    this.sway = damp(this.sway, dy, 8, dt); this.swayUp = damp(this.swayUp, dp, 8, dt);
+    const a = smoothstep(0, 1, s.sight);
+    const still = 1 - a * 0.85;
+    const p2 = this.phase * Math.PI * 2;
+    const run = this.run * (1 - a) * (s.aim > 0.5 ? 0.2 : 1);
+    const bobX = Math.sin(p2) * this.move * lerp(0.007, 0.024, run) * still;
+    const bobY = -Math.abs(Math.cos(p2)) * this.move * lerp(0.007, 0.022, run) * still + Math.sin(this.time * 1.7) * 0.0022 * still;
+    const r = s.reload > 0 ? Math.sin(clamp01(s.reload) * Math.PI) : 0;
+    const wall = s.blocked * (1 - a * 0.3);
+    // 左肩方向为 +x，枪在右下
+    _w.set(lerp(long ? -0.118 : -0.125, 0, a), lerp(long ? -0.185 : -0.165, -SIGHT[shape], a), lerp(long ? (shape === 'shotgun' ? 0.19 : 0.25) : 0.44, long ? 0.19 : 0.43, a));
+    _w.x += bobX + this.sway * 0.0042 * still + run * 0.05 + r * 0.03;
+    _w.y += bobY - this.swayUp * 0.004 * still - run * 0.05 - r * 0.045 - wall * 0.03 + s.kick * lerp(0.012, 0.004, a);
+    _w.z += -s.kick * lerp(0.05, 0.035, a) - wall * 0.2 - r * 0.05;
+    _e.set(-s.kick * lerp(0.11, 0.03, a) + run * 0.35 - r * 0.42 - wall * 0.95 + this.swayUp * 0.012 * still, this.sway * -0.012 * still + run * 0.62 + r * 0.22 + (1 - a) * 0.035, this.sway * 0.016 * still + r * -0.4 + bobX * 1.2, 'YXZ');
     _q1.setFromEuler(_e);
-    g.quaternion.slerpQuaternions(_q2, _q1, clamp01(level));
+    _e.set(-s.aimPitch, off, 0, 'YXZ');
+    _q2.setFromEuler(_e);
+    _w.applyQuaternion(_q2).add(s.eye);
+    _q2.multiply(_q1);
+    _q1.copy(b[B.hips].quaternion).multiply(b[B.spine].quaternion).invert();
+    _t.set(0, REST[B.spine][1] - REST[B.hips][1], 0).applyQuaternion(b[B.hips].quaternion).add(b[B.hips].position);
+    _w.sub(_t).applyQuaternion(_q1);
+    _q2.premultiply(_q1);
+    _g.lerp(_w, k);
+    _gq.slerp(_q2, k);
   }
+
+  /** 坐着开车或骑车：髋、手、脚各就各位，单位都在车身坐标里（人的朝向与车相同） */
+  sit(fig: Figure, seat: Seat) {
+    const b = fig.bones;
+    fig.root.position.set(0, 0, 0);
+    fig.root.rotation.set(0, 0, 0);
+    b[B.hips].position.copy(seat.hip);
+    b[B.hips].rotation.set(seat.recline * 0.6, 0, 0);
+    b[B.spine].rotation.set(seat.recline * 0.4 + (seat.curl ?? 0), 0, seat.lean);
+    b[B.head].rotation.set(-seat.recline - (seat.curl ?? 0) + (seat.nod ?? 0), seat.look, 0, 'YXZ');
+    _qf.copy(b[B.hips].quaternion).invert();
+    for (const i of [0, 1]) {
+      const left = i === 0;
+      const side = left ? 1 : -1;
+      _s.copy(seat.feet[i]).sub(seat.hip).applyQuaternion(_qf);
+      _pole.set(side * seat.knees, 0.75, 0.6).applyQuaternion(_qf);
+      const th = b[left ? B.thighL : B.thighR]; const sh = b[left ? B.shinL : B.shinR];
+      solve(th, sh, HIP[i], _s, _pole, LEG, LEG, 1);
+      _q1.copy(b[B.hips].quaternion).multiply(th.quaternion).multiply(sh.quaternion).invert();
+      b[left ? B.footL : B.footR].quaternion.copy(_q1.multiply(_q2.setFromAxisAngle(X, seat.toe[i])));
+      // 手
+      _q1.copy(b[B.hips].quaternion).multiply(b[B.spine].quaternion).invert();
+      _t.set(0, REST[B.spine][1] - REST[B.hips][1], 0).applyQuaternion(b[B.hips].quaternion).add(seat.hip);
+      const h = seat.hands[i];
+      _h.copy(_q1).multiply(h.q);
+      gripPoint(side, _c).applyQuaternion(_h);
+      _w.copy(h.at).sub(_t).applyQuaternion(_q1).sub(_c);
+      _pole.set(side * seat.elbows, -1, -0.45).applyQuaternion(_q1);
+      const ar = b[left ? B.armL : B.armR]; const fo = b[left ? B.foreL : B.foreR];
+      solve(ar, fo, SHOULDER[i], _w, _pole, ARM, WRIST, -1);
+      b[left ? B.handL : B.handR].quaternion.copy(_f.copy(ar.quaternion).multiply(fo.quaternion).invert()).multiply(_h);
+    }
+  }
+}
+/** 坐姿 */
+export interface Seat {
+  hip: Vector3;
+  /** 后仰为负、前倾为正 */
+  recline: number; curl?: number; nod?: number;
+  lean: number; look: number;
+  knees: number; elbows: number;
+  feet: [Vector3, Vector3]; toe: [number, number];
+  /** 手握的圆柱中心与手的朝向 */
+  hands: [{ at: Vector3; q: Quaternion }, { at: Vector3; q: Quaternion }];
 }

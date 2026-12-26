@@ -1,4 +1,4 @@
-import type { GunShape } from '../foot/figure';
+import type { GunShape } from '../foot/guns';
 
 export type WeaponId = 'pistol' | 'smg' | 'shotgun';
 export interface Weapon {
