@@ -148,10 +148,11 @@ export function buildProps(
     return Math.abs(dx * c - dz * s) < f.w / 2 + m && Math.abs(dx * s + dz * c) < f.d / 2 + m;
   });
   const TINTS: Record<TreeType, number[]> = {
-    broad: [0xffffff, 0xf4e6b4, 0xd8f0c0, 0xffe0a8, 0xcfe0c8], pine: [0xffffff, 0xdce8d8, 0xf0ecd0], poplar: [0xffffff, 0xfff0b0, 0xe4f0c0], bush: [0xffffff, 0xf0e8b8, 0xd0e4c4],
+    // 入秋：阔叶树有绿有黄有锈红，山上的松树照旧
+    broad: [0x9fb060, 0xb4b85a, 0xe8c060, 0xffb850, 0xf08a40, 0xd8683a, 0xc8b058, 0xa8b468], pine: [0xffffff, 0xdce8d8, 0xf0ecd0], poplar: [0xffe070, 0xf8c850, 0xc8c868, 0xffb84c], bush: [0xf0e4a8, 0xe8c888, 0xd8dca8, 0xe0a878],
   };
   const plant = (type: TreeType, x: number, z: number, y: number, s: number, solid = true) => {
-    treeList.push({ type, x, y: y - 0.12, z, s, yaw: r() * 6.28, c: new Color(pick(r, TINTS[type])).multiplyScalar(range(r, 0.85, 1.12)) });
+    treeList.push({ type, x, y: y - 0.12, z, s, yaw: r() * 6.28, c: new Color(pick(r, TINTS[type])).multiplyScalar(range(r, 0.85, 1.12) * (type === 'broad' || type === 'poplar' ? 1.42 : 1)) });
     if (solid && type !== 'bush') trees.push({ x, y: y + 2, z, r: 0.28 * s, hh: 2.6 });
   };
   const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => { const p: Prop = { type, x, y, z, yaw }; props.push(p); return p; };

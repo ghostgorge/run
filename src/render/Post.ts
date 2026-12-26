@@ -22,7 +22,7 @@ const pass = (uniforms: Record<string, { value: unknown }>, fragmentShader: stri
 
 export interface PostOptions { ao: boolean; rays: boolean; samples: number }
 /** 每帧的画面参数 */
-export interface Look { speed: number; hurt: number; time: number; /** 夜色、太阳光束的强弱 */ night: number; rays: number; solar: Vector3 }
+export interface Look { speed: number; hurt: number; /** 琥珀色调 0..1 */ tone: number; time: number; /** 夜色、太阳光束的强弱 */ night: number; rays: number; solar: Vector3 }
 
 const LEVELS = 5;
 export class Post {
@@ -203,9 +203,9 @@ export class Post {
       }`);
     this.mMix = pass({
       tMap: { value: this.target.texture }, tAo: { value: this.aoB.texture }, tBloom: { value: this.up[0].texture }, tRay: { value: this.ray.texture }, tSsr: { value: this.ssr.texture }, tDepth, uCam: cam, uOff, uPx: { value: new Vector2() },
-      uOn: { value: new Vector2() }, uSpeed: { value: 0 }, uHurt: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, uMirror: { value: 0 },
+      uOn: { value: new Vector2() }, uSpeed: { value: 0 }, uHurt: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, uMirror: { value: 0 }, uTone: { value: 0 },
     }, /* glsl */ `
-      uniform sampler2D tMap, tAo, tBloom, tRay, tSsr; uniform vec2 uPx, uOn; uniform float uSpeed, uHurt, uTime, uNight, uMirror; varying vec2 vUv;
+      uniform sampler2D tMap, tAo, tBloom, tRay, tSsr; uniform vec2 uPx, uOn; uniform float uSpeed, uHurt, uTime, uNight, uMirror, uTone; varying vec2 vUv;
       ${DEPTH}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
@@ -247,6 +247,15 @@ export class Post {
         float y = dot(g, vec3(0.2126, 0.7152, 0.0722));
         g = mix(vec3(y), g, 1.1 - uHurt * 0.75);
         g = mix(g * mix(vec3(0.965, 1.0, 1.045), vec3(0.9, 0.98, 1.13), uNight), g * vec3(1.025, 1.0, 0.965), smoothstep(0.04, 0.6, y));
+        // 琥珀色调：颜色收一收，暗部偏橄榄褐，亮部像傍晚的日光，对比拉高
+        if (uTone > 0.0) {
+          float day = 1.0 - 0.55 * uNight;
+          vec3 a = mix(g, vec3(y), 0.26);
+          a = mix(a * vec3(1.03, 1.0, 0.86), a * vec3(1.09, 1.0, 0.8), smoothstep(0.08, 0.7, y));
+          vec3 k = clamp(a, 0.0, 1.0);
+          a = mix(a, k * k * (3.0 - 2.0 * k), 0.2);
+          g = mix(g, a * 1.05, uTone * day);
+        }
         g *= 1.0 - smoothstep(0.16, 0.62, edge) * (0.24 + uHurt * 0.3);
         gl_FragColor.rgb = max(g, 0.0);
         #include <colorspace_fragment>
@@ -341,6 +350,7 @@ export class Post {
     u.uPx.value.set(1 / size.x, 1 / size.y);
     u.uSpeed.value = look.speed;
     u.uHurt.value = look.hurt;
+    u.uTone.value = look.tone;
     u.uTime.value = look.time % 97;
     u.uNight.value = look.night;
     u.uMirror.value = this.mirror ? 1 : 0;

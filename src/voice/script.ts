@@ -74,6 +74,7 @@ export const SCRIPT = {
 
   // ───────── 警用电台 ─────────
   dStar1: ['dispatch', '有车辆拒绝停车，附近单位去看一下。'],
+  dRace: ['dispatch', '有人在街上飙车！附近单位马上拦截！'],
   dStar2: ['dispatch', '请求增援，前方路口准备设检查站。'],
   dStar3: ['dispatch', '追击车出动，准许主动撞停。'],
   dStar4: ['dispatch', '特警上路，准备封锁路口。'],

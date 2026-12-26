@@ -11,7 +11,7 @@ const code = (f: string) => readFileSync(join('src', f), 'utf8').replace(/\/\*[\
 const spoken = new Set<string>(Object.values(SCRIPT).filter(([who]) => !['dispatch', 'unit', 'swat', 'pilot'].includes(who) || false).map(([, s]) => s));
 const QUIET = /^\[[a-z ]+\]/;
 /** 只给中文界面用的数字；念路名用的列表 */
-const SKIP = new Set([...'零一两三四五六七八九十']);
+const SKIP = new Set([...'零一两三四五六七八九十', '中文', 'Language / 语言']);
 
 test('界面上的每句中文都有英文', () => {
   const miss: string[] = [];

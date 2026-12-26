@@ -57,7 +57,7 @@ export class Scenario {
     const self = this;
     this.g = {
       physics, net, parked, traffic: this.traffic, pursuit: this.pursuit, rides: this.rides, world: { net, bushes: city.bushes },
-      audio: mute(), fx: mute(), ui: mute(this.ui), glows: mute(), breakables: mute(), fleet: { visible: (q: Vector3) => self.visible(q) },
+      chatter: mute(), radio: (s: string) => this.log.push(s), audio: mute(), fx: mute(), ui: mute(this.ui), glows: mute(), breakables: mute(), fleet: { visible: (q: Vector3) => self.visible(q) },
       input: { rumble() {}, takeLook: () => ({ x: 0, y: 0 }), moveX: 0, moveY: 0, sprint: false, aim: false, fire: false, usingPad: false },
       rig: { camera: new PerspectiveCamera(64, 1.6), get heading() { return Math.atan2(self.car.fwd.x, self.car.fwd.z); }, snap() {}, bump() {}, inside: false, setView() {} },
       get car() { return self.car; },

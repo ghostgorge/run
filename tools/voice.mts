@@ -76,9 +76,9 @@ const strip = (key: string, items: readonly string[], names: string[], text: str
       if (a < 0) throw new Error(`时间戳里找不到“${w}”`);
       at = a + w.length;
       const b = at - 1;
-      // 在前后停顿里最安静的地方下刀，字头字尾都不会缺
-      const start = a ? quiet(to[a - 2] ?? 0, from[a] + 0.03) : 0;
-      const end = at < from.length - 1 && from[at + 1] !== undefined ? quiet(to[b] - 0.05, from[at + 1] + 0.03) : to[to.length - 1] + 0.4;
+      // 在前后停顿里最安静的地方下刀，字头字尾都不会缺。时间戳有时比声音晚将近 0.2 秒，往前多找一段
+      const start = a ? quiet(Math.max(0, (to[a - 2] ?? 0) - 0.24), from[a] + 0.03) : 0;
+      const end = at < from.length - 1 && from[at + 1] !== undefined ? quiet(to[b] - 0.24, from[at + 1] + 0.03) : to[to.length - 1] + 0.4;
       finish(`${kept}.mp3`, `${dir}${names[i]}.mp3`, ACTORS.dispatch.loud, [start, end]);
     });
   },

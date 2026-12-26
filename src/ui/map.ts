@@ -107,12 +107,24 @@ export interface Intel {
   press?: { x: number; z: number } | null;
   /** 0..1 之间循环，用于闪烁 */
   beat: number;
+  /** 赛车：路线与对手 */
+  route?: Route | null;
+  rivals?: { x: number; z: number; place: number }[];
 }
 const RED = '#ff3b2e';
 const BLUE = '#3f8cff';
 
 /** 在已经平移、旋转、缩放到“米”的坐标系之外绘制：to 把世界坐标变成屏幕坐标 */
 function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: number) => [number, number], turn: number, scale: number, size: number) {
+  if (i.route) { strokeRoute(g, i.route, to, Math.max(size * 0.55, 7 * scale)); if (i.route.finish) flag(g, ...to(...i.route.finish), size, 'F'); }
+  for (const r of i.rivals ?? []) {
+    const [x, y] = to(r.x, r.z);
+    g.beginPath(); g.arc(x, y, size * 0.78, 0, Math.PI * 2);
+    g.fillStyle = ROUTE; g.fill();
+    g.lineWidth = size * 0.26; g.strokeStyle = '#14181b'; g.stroke();
+    g.fillStyle = '#14181b'; g.font = `700 ${size * 1.3}px "Barlow Condensed",Arial,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(String(r.place), x, y + size * 0.06);
+  }
   if (i.search) {
     const [x, y] = to(i.search.x, i.search.z);
     g.beginPath();
@@ -258,6 +270,49 @@ export class MiniMap {
     g.translate(cx, cy);
     arrow(g, 10);
   }
+}
+
+/** 赛道在地图上的样子 */
+export interface Route { x: ArrayLike<number>; z: ArrayLike<number>; closed: boolean; length: number; /** 起点、终点的坐标 */ start?: [number, number]; finish?: [number, number] }
+const ROUTE = '#ffb21e';
+function strokeRoute(g: CanvasRenderingContext2D, r: Route, to: (x: number, z: number) => [number, number], w: number) {
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  g.beginPath();
+  for (let i = 0; i < r.x.length; i++) { const [x, y] = to(r.x[i], r.z[i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+  if (r.closed) g.closePath();
+  for (const [c, k] of [['#14181b', 1.9], [ROUTE, 1]] as const) { g.lineWidth = w * k; g.strokeStyle = c; g.stroke(); }
+}
+function flag(g: CanvasRenderingContext2D, x: number, y: number, s: number, text: string) {
+  g.beginPath(); g.arc(x, y, s, 0, Math.PI * 2);
+  g.fillStyle = '#f5f4ef'; g.fill();
+  g.lineWidth = s * 0.3; g.strokeStyle = '#14181b'; g.stroke();
+  g.fillStyle = '#14181b';
+  g.font = `700 ${s * 1.35}px "Barlow Condensed",Arial,sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, x, y + s * 0.08);
+}
+/** 选赛道时的小图：放大到刚好装下整条路线 */
+export function drawRoute(canvas: HTMLCanvasElement, base: HTMLCanvasElement, r: Route) {
+  const g = canvas.getContext('2d')!;
+  const w = canvas.width; const h = canvas.height;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#2c3335';
+  g.fillRect(0, 0, w, h);
+  if (!r.x.length) return;
+  let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity;
+  for (let i = 0; i < r.x.length; i++) { x0 = Math.min(x0, r.x[i]); x1 = Math.max(x1, r.x[i]); z0 = Math.min(z0, r.z[i]); z1 = Math.max(z1, r.z[i]); }
+  // 四周留出放旗子的地方
+  const k = Math.min((w - 64) / (x1 - x0), (h - 64) / (z1 - z0));
+  const cx = (x0 + x1) / 2; const cz = (z0 + z1) / 2;
+  g.imageSmoothingQuality = 'high';
+  g.globalAlpha = 0.72;
+  g.drawImage(base, toMap(cx - w / k / 2), toMap(cz - h / k / 2), (w / k) * K, (h / k) * K, 0, 0, w, h);
+  g.globalAlpha = 1;
+  const to = (x: number, z: number): [number, number] => [(x - cx) * k + w / 2, (z - cz) * k + h / 2];
+  strokeRoute(g, r, to, 9);
+  if (r.finish) flag(g, ...to(...r.finish), 17, 'F');
+  if (r.start) flag(g, ...to(...r.start), 17, 'S');
 }
 
 /** 全图：底图 + 地名 + 自己的位置 */

@@ -129,7 +129,7 @@ export class Sky {
     const { me, pursuit } = g;
     const w = pursuit.wanted;
     if (this.state === 'base') {
-      if (!settings.live || w.stars < PRESS_STARS || pursuit.isBusted) { this.wait = Math.max(this.wait, 4); return; }
+      if (!settings.live || w.stars < PRESS_STARS || pursuit.isBusted || g.racing.race) { this.wait = Math.max(this.wait, 4); return; }
       if (w.state !== 'chase' || (this.wait -= dt) > 0) return;
       const a = Math.random() * Math.PI * 2;
       const x = clamp(me.pos.x + Math.sin(a) * 300, -1070, 1070);

@@ -9,8 +9,12 @@
   --title: 'ZCOOL QingKe HuangYou', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --num: 'Barlow Condensed', 'DIN Alternate', 'Arial Narrow', sans-serif;
   --body: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC', 'WenQuanYi Zen Hei', sans-serif;
+  --amber: #ffb21e;
   color-scheme: dark;
 }
+/* 英文界面：标题用窄体粗字，字形比中文高，行距收紧 */
+:root[lang=en] { --title: 'Barlow Condensed', 'Arial Narrow', sans-serif; --body: 'Inter', 'Segoe UI', 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+:root[lang=en] :is(h1, h2, .logo, .brand, .go, .modes, .tabs b, .street, .banner b, .alert b, .arrest b, .live b) { font-weight: 700; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--ink); color: var(--paper); font: 15px/1.55 var(--body); overflow: hidden; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
@@ -34,7 +38,14 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .garage { position: absolute; inset: 0; display: grid; grid-template: auto 1fr auto / minmax(320px, 430px) 1fr 290px; padding: 34px 44px 32px; gap: 0 28px;
   background: linear-gradient(90deg, rgba(20,24,27,.82), rgba(20,24,27,.5) 26%, rgba(20,24,27,0) 46%), linear-gradient(0deg, rgba(20,24,27,.8), rgba(20,24,27,0) 30%); }
 .garage .brand { grid-area: 1 / 1; font: 400 46px/1 var(--title); }
-.garage .quit { position: absolute; top: 12px; right: 44px; padding: 4px 12px; font-size: 14px; background: var(--ink); }
+.garage .brand { display: flex; align-items: center; gap: 26px; white-space: nowrap; }
+.modes { display: flex; gap: 4px; font: 400 25px/1 var(--title); }
+.modes button { padding: 8px 14px 9px; color: var(--dim); background: rgba(20,24,27,.72); }
+.modes button:hover { color: #fff; }
+.modes button[aria-checked=true] { background: var(--paper); color: var(--ink); }
+.garage .langs { grid-area: 1 / 3; justify-self: end; align-self: start; grid-auto-columns: 78px; background: var(--ink); }
+.garage .langs button { padding: 5px 0; font-size: 14px; }
+.garage .quit { position: absolute; top: 34px; right: 222px; padding: 4px 12px; font-size: 14px; background: var(--ink); }
 .garage .quit:hover { color: var(--paper); background: var(--ink-2); }
 .car { grid-area: 2 / 1; align-self: center; }
 .car .kind { font-size: 17px; color: var(--dim); }
@@ -144,7 +155,7 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .banner b { display: block; font: 400 clamp(64px, 9vw, 116px)/1 var(--title); }
 .banner span { display: inline-block; margin-top: 12px; background: var(--ink); padding: 6px 16px; font-size: 17px; text-shadow: none; }
 .banner.on { opacity: 1; transition-duration: .15s; }
-.dash .tires { position: absolute; right: calc(100% + 26px); bottom: 2px; width: 92px; height: 58px; text-shadow: none; }
+.dash .tires { position: absolute; left: 0; top: 14px; width: 92px; height: 58px; text-shadow: none; }
 .dash .tires i { position: absolute; width: 7px; height: 16px; background: #fff; border-radius: 2px; z-index: 1; }
 .dash .tires b { position: absolute; left: 5px; top: 0; width: 26px; height: 58px; border-radius: 9px 9px 6px 6px; background: rgba(20,24,27,.75); overflow: hidden; outline: 1.5px solid rgba(255,255,255,.55); }
 .dash .tires u { position: absolute; inset: 0; background: #fff; opacity: .82; transform-origin: bottom; transition: transform .25s; }
@@ -328,3 +339,107 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
   .radio { bottom: 190px; max-width: 86vw; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .radar.hot, .wanted.search .on, .wanted.pop .row, .live .crawl p, .live .lower.new b { animation: none; } }
+
+/* 赛车：选赛道 */
+.tracks .seg { margin-bottom: 10px; }
+.tracks .map { height: 170px; }
+.tracks .hint { min-height: 4.4em; }
+.tracks li button { padding: 4px 10px; }
+.tracks li button { display: flex; justify-content: space-between; gap: 10px; white-space: nowrap; }
+.tracks li button span { color: var(--dim); font-size: 13.5px; }
+.tracks li button:disabled { color: #59646a; background: none; cursor: default; }
+.tracks li button:disabled span { color: #59646a; }
+.tracks li button[aria-checked=true] { box-shadow: inset 4px 0 var(--amber); }
+.heat label { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-top: 3px; }
+.heat input { width: 18px; height: 18px; accent-color: var(--red); margin: 0; }
+.heat .note b { font: 700 27px/1.1 var(--num); margin-right: 10px; vertical-align: -2px; color: var(--paper); }
+
+/* 赛车：匹配 */
+.sheet.match { place-items: center start; padding: 0 8vw; pointer-events: auto; background: linear-gradient(90deg, rgba(13,16,18,.94), rgba(13,16,18,.72) 46%, rgba(13,16,18,.12)); }
+.lobby { width: min(560px, 90vw); }
+.lobby h2 { font: 400 clamp(50px, 7vw, 92px)/1 var(--title); margin: 0; }
+.lobby .sub, .over .sub { margin: 6px 0 22px; color: var(--dim); font-size: 17px; }
+.lobby ol, .board { list-style: none; margin: 0; padding: 0; }
+.lobby li, .board li { display: grid; grid-template-columns: 26px 1fr 1fr auto; gap: 14px; align-items: center; background: rgba(30,36,40,.92); padding: 9px 16px 9px 12px; margin-bottom: 4px; font-size: 17px; }
+.lobby li i { width: 14px; height: 26px; background: var(--c, #3a4348); }
+.lobby li b, .board li b { font-weight: 600; }
+.lobby li span, .board li span { color: var(--dim); font-size: 15px; }
+.lobby li em, .board li em { font: 600 21px/1 var(--num); font-variant-numeric: tabular-nums; }
+.lobby li.wait { opacity: .42; }
+.lobby li.in { animation: deal .28s cubic-bezier(.2,.7,.2,1); }
+@keyframes deal { 0% { transform: translateX(-26px); opacity: 0; } }
+.lobby li.me, .board li.me { background: var(--paper); color: var(--ink); }
+.lobby li.me span, .board li.me span { color: #4b5559; }
+.lobby li.me i { background: var(--red); }
+.lobby blockquote { margin: 20px 0 0; font: 400 28px/1.35 var(--title); }
+.lobby > p[role=status] { margin: 18px 0; font-size: 17px; }
+.lobby .acts button { padding: 11px 20px; font-size: 17px; background: var(--ink-2); display: inline-flex; gap: 12px; align-items: center; }
+.lobby .acts button:hover { background: var(--line); }
+.race-over h2 { font-size: clamp(70px, 10vw, 140px) !important; margin-bottom: 0 !important; }
+.board { width: min(560px, 90vw); }
+.board li { padding: 7px 16px 7px 12px; }
+.board li i { font: 700 23px/1 var(--num); text-align: center; }
+.race-over .gain { min-height: 1.6em; margin: 16px 0 22px; font-size: 18px; }
+.race-over .gain b { display: block; color: var(--amber); font-weight: 600; }
+
+/* 赛车：比赛中 */
+.race { position: absolute; left: 28px; top: 24px; color: #fff; min-width: 210px; }
+.race .pos { display: flex; align-items: baseline; text-shadow: 0 2px 3px rgba(0,0,0,.6), 0 0 26px rgba(0,0,0,.5); }
+.race .pos b { font: 700 128px/.78 var(--num); }
+.race .pos span { font: 600 50px/1 var(--num); }
+.race .info { display: flex; gap: 14px; margin: 16px 0 6px; background: var(--ink); padding: 5px 11px 6px; font-size: 15px; justify-content: space-between; align-items: baseline; white-space: nowrap; }
+.race .clock { font: 600 22px/1 var(--num); font-variant-numeric: tabular-nums; }
+.race ol { list-style: none; margin: 0; padding: 0; }
+.race li { display: grid; grid-template-columns: 16px 1fr auto; gap: 9px; padding: 3px 11px; background: rgba(20,24,27,.72); font-size: 14.5px; white-space: nowrap; }
+.race li i { font: 700 17px/1.35 var(--num); text-align: center; }
+.race li b { font-weight: 500; }
+.race li span { font: 500 16px/1.4 var(--num); font-variant-numeric: tabular-nums; color: var(--dim); }
+.race li.me { background: var(--paper); color: var(--ink); }
+.race li.me b { font-weight: 700; }
+.race li.burn i { color: #7fd4ff; }
+.n2o { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 13px; font-size: 15px; }
+.n2o kbd { font-size: 13px; padding: 4px 6px; text-shadow: none; }
+.n2o div { width: 210px; height: 11px; background: rgba(20,24,27,.6); }
+.n2o i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
+.n2o.on i { background: #7fd4ff; }
+.n2o.low i { background: var(--red); }
+.tags { position: absolute; inset: 0; overflow: hidden; }
+.tags div { position: absolute; left: 0; top: 0; display: flex; align-items: center; background: rgba(20,24,27,.8); color: #fff; font-size: 13.5px; white-space: nowrap; }
+.tags i { font: 700 15px/1 var(--num); background: var(--amber); color: var(--ink); padding: 4px 6px; }
+.tags b { font-weight: 500; padding: 1px 8px 2px; }
+.turn { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: rgba(20,24,27,.86); padding: 8px 18px 8px 12px; color: #fff; }
+.turn b { font: 600 30px/1 var(--num); font-variant-numeric: tabular-nums; min-width: 78px; }
+.turn i { width: 40px; height: 40px; background: var(--amber); clip-path: polygon(0 100%, 0 38%, 58% 38%, 58% 8%, 100% 54%, 58% 100%, 58% 70%, 30% 70%, 30% 100%); }
+.turn.left i { transform: scaleX(-1); }
+.turn.hair i { background: var(--red); }
+.count { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font: 700 clamp(150px, 24vw, 300px)/1 var(--num); color: var(--amber); text-shadow: 0 6px 0 rgba(20,24,27,.55); }
+.count.hit { animation: count .5s cubic-bezier(.2,1.2,.4,1); }
+@keyframes count { 0% { transform: translate(-50%, -50%) scale(1.7); opacity: 0; } }
+.hud.racing .keys { left: auto; right: 28px; top: 118px; }
+.hud.racing ~ .toast { top: auto; bottom: 112px; }
+.hud.racing .fps { top: auto; bottom: 230px; }
+.hud.racing .street { bottom: 238px; }
+.keys .racer, .hud.racing .keys .chase { display: none !important; }
+.hud.racing .keys .racer { display: flex !important; }
+.hud.dim .banner, .hud.dim .race, .hud.dim .turn, .hud.dim .tags, .hud.dim .count, .hud.dim ~ .toast { display: none; }
+@media (max-height: 780px) {
+  .modes { font-size: 21px; }
+  .tracks .seg { margin-bottom: 6px; }
+  .tracks ul { grid-template-columns: 1fr; }
+  .tracks .map { width: 100%; height: 112px; background: #2c3335; }
+  .tracks canvas { object-fit: contain; }
+  .tracks .hint { min-height: 0; margin-top: 4px; }
+  .tracks li button { padding: 2px 10px; }
+  .race .pos b { font-size: 96px; }
+  .race .pos span { font-size: 38px; }
+}
+@media (max-width: 1080px) {
+  .garage .brand { flex-wrap: wrap; gap: 10px 20px; }
+  .garage .langs { grid-area: 1 / 2; }
+  .race li span { display: none; }
+}
+@media (max-width: 640px) {
+  .race .pos b { font-size: 70px; }
+  .race ol, .turn { display: none; }
+  .garage .langs { align-self: flex-start; }
+}

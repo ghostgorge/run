@@ -144,6 +144,33 @@ export class GameAudio {
       r.pan.pan.setTargetAtTime(clamp(q.pan, -0.8, 0.8), t, 0.08);
     });
   }
+  /** 发车倒数：三短一长 */
+  beep(go: boolean) {
+    const c = this.ctx;
+    if (!c) return;
+    for (const [type, k, amp] of [['square', 1, 0.06], ['sine', 1, 0.16]] as const) {
+      const o = c.createOscillator(); o.type = type; o.frequency.value = (go ? 880 : 440) * k;
+      const g = c.createGain(); const t = c.currentTime;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.008); g.gain.setValueAtTime(amp, t + (go ? 0.42 : 0.12)); g.gain.exponentialRampToValueAtTime(0.0006, t + (go ? 0.8 : 0.24));
+      o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.85);
+    }
+  }
+  private jet: { gain: GainNode; tone: BiquadFilterNode } | null = null;
+  /** 氮气喷射声，每帧调用 */
+  nitro(on: boolean) {
+    const c = this.ctx;
+    if (!c || (!on && !this.jet)) return;
+    if (!this.jet) {
+      const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true;
+      const tone = c.createBiquadFilter(); tone.type = 'bandpass'; tone.frequency.value = 900; tone.Q.value = 0.7;
+      const gain = c.createGain(); gain.gain.value = 0;
+      s.connect(tone).connect(gain).connect(this.outdoor); s.start();
+      this.jet = { gain, tone };
+    }
+    const { gain, tone } = this.jet;
+    gain.gain.setTargetAtTime(on ? 0.34 : 0, c.currentTime, on ? 0.05 : 0.12);
+    tone.frequency.setTargetAtTime(on ? 1900 : 700, c.currentTime, on ? 0.35 : 0.1);
+  }
   /** 新闻片头的三声短音 */
   jingle() {
     const c = this.ctx;

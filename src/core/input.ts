@@ -101,7 +101,8 @@ export class Input {
     const a = this.axis(0);
     return k || -Math.sign(a) * Math.abs(a) ** 1.5;
   }
-  get handbrake() { return this.key('Space') || this.btn(0) > 0.5 || this.btn(5) > 0.5; }
+  get handbrake() { return this.key('Space') || this.btn(0) > 0.5; }
+  get nitro() { return this.key('ShiftLeft', 'ShiftRight') || this.btn(5) > 0.5; }
   get horn() { return this.key('KeyH') || this.btn(10) > 0.5; }
   // 步行
   /** 向右为正 */

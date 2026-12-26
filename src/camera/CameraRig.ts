@@ -26,6 +26,9 @@ export class CameraRig {
   private dist = 6;
   private height = 0;
   private shake = 0;
+  /** 喷氮气：视野一下拉开 */
+  kick = 0;
+  private kicked = 0;
   private back = 0;
   private readonly focus = new Vector3();
   private readonly cineFrom = new Vector3();
@@ -144,6 +147,8 @@ export class CameraRig {
       fov = 44;
     }
 
+    this.kicked = damp(this.kicked, this.kick, this.kick ? 7 : 3, dt);
+    if (this.view !== 'aerial' && this.view !== 'cinema') fov += this.kicked * 9;
     // 震动：高速路感 + 撞击
     this.shake = damp(this.shake, 0, 5, dt);
     if (settings.shake && this.view !== 'aerial' && this.view !== 'cinema') {

@@ -16,11 +16,13 @@ export interface Settings {
   time: number;
   sky: string;
   flow: boolean;
+  /** 琥珀色调 */
+  amber: boolean;
   /** 界面语言 */
   lang: 'zh' | 'en';
 }
 const KEY = 'run.settings.v1';
-const DEFAULTS: Settings = { quality: 'medium', autoScale: true, chosen: false, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true, time: 2, sky: 'clear', flow: true, lang: typeof document !== 'undefined' && !/^zh/i.test(navigator.language) ? 'en' : 'zh' };
+const DEFAULTS: Settings = { quality: 'medium', autoScale: true, chosen: false, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true, time: 2, sky: 'clear', flow: true, amber: true, lang: typeof document !== 'undefined' && !/^zh/i.test(navigator.language) ? 'en' : 'zh' };
 
 export const settings: Settings = { ...DEFAULTS };
 try {

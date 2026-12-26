@@ -6,7 +6,8 @@ import type { Link } from './LaneGraph';
 export class Path {
   readonly v: Float32Array;
   readonly d: Float32Array;
-  constructor(readonly x: Float32Array, readonly z: Float32Array, lat = 9, brake = 6.5, readonly end = 60) {
+  /** lat：横向加速度上限，可以逐点给（土路小一些） */
+  constructor(readonly x: Float32Array, readonly z: Float32Array, lat: number | Float32Array = 9, brake = 6.5, readonly end = 60, top = 75) {
     const n = x.length;
     this.v = new Float32Array(n);
     this.d = new Float32Array(n);
@@ -20,7 +21,7 @@ export class Path {
         const bend = Math.abs(wrapAngle(Math.atan2(x[b] - x[i], z[b] - z[i]) - Math.atan2(x[i] - x[a], z[i] - z[a])));
         if (bend > 1e-3) r = (this.d[b] - this.d[a]) / 2 / bend;
       }
-      this.v[i] = Math.min(75, Math.sqrt(lat * r));
+      this.v[i] = Math.min(top, Math.sqrt((typeof lat === 'number' ? lat : lat[i]) * r));
     }
     this.v[n - 1] = Math.min(this.v[n - 1], end);
     for (let i = n - 2; i >= 0; i--) this.v[i] = Math.min(this.v[i], Math.sqrt(this.v[i + 1] ** 2 + 2 * brake * (this.d[i + 1] - this.d[i])));
@@ -79,6 +80,8 @@ export class Driver {
   private reverseSteer = 0;
   /** 连续卡住的次数 */
   jams = 0;
+  /** 比路线建议的车速快多少（倍率） */
+  pace = 1;
 
   constructor(readonly car: VehiclePhysics) {}
 
@@ -129,13 +132,20 @@ export class Driver {
     this.slow = slow;
   }
 
+  /** 直接指定绕行量（+左）与限速，由上层自己择线时用 */
+  steerOff(left: number, cap: number) { this.dodge = left; this.slow = cap; }
+  /** 最远看到前方多少米 */
+  far = 24;
+  /** 眼下避障给出的限速 */
+  get cap() { return this.slow; }
+
   /** 沿路径行驶；返回离路径的距离 */
   onPath(limit: number) {
     if (!this.path) { this.halt(); return 0; }
     const p = this.path;
     const off = this.advance();
     const v = Math.max(0, this.car.speed);
-    const look = clamp(4.5 + v * 0.42, 5, 24);
+    const look = clamp(4.5 + v * 0.42, 5, this.far);
     let i = this.at;
     while (i < p.x.length - 1 && p.d[i] - p.d[this.at] < look) i++;
     // 路线走完了还没有新路线：直行减速，不要回头去够终点
@@ -144,7 +154,7 @@ export class Driver {
       n.steer = 0; n.throttle = 0; n.handbrake = false; n.brake = v > 8 ? 0.35 : 0;
       if (v > 8) return off;
     }
-    const slowFor = Math.min(p.v[this.at], p.v[Math.min(p.v.length - 1, this.at + 2)]);
+    const slowFor = Math.min(p.v[this.at], p.v[Math.min(p.v.length - 1, this.at + 2)]) * this.pace;
     this.toward(p.x[i], p.z[i], Math.min(limit, slowFor), true);
     return off;
   }

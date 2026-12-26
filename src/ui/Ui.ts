@@ -5,6 +5,7 @@ import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
 import { SKY_KINDS, TIMES, WEATHER } from '../world/climate';
 import { SPAWNS, WORLD_HALF } from '../world/layout';
 import { css, h, show } from './dom';
+import { RaceUi, type RaceEventsUi } from './RaceUi';
 import { drawBigMap, type Intel, MiniMap } from './map';
 
 export interface UiEvents {
@@ -23,6 +24,12 @@ export interface UiEvents {
   /** 出发的时刻或天气换了 */
   climate(): void;
   sound(high?: boolean): void;
+  /** 切换中文 / English */
+  lang(): void;
+  /** 追逐 / 赛车 */
+  race(on: boolean): void;
+  /** 比赛重新开始 */
+  restart(): void;
 }
 
 const STAR = 'M12 1.8l3.05 6.6 7.2.85-5.33 4.93 1.42 7.12L12 17.75 5.66 21.3l1.42-7.12L1.75 9.25l7.2-.85z';
@@ -43,12 +50,12 @@ export type Pursued = 'clean' | 'chase' | 'search';
 
 type Help = [string[], string][];
 const KEY_HELP: Help = [
-  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、修车'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'],
+  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['Shift'], '氮气（赛车时）'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、修车'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'],
 ];
 const FOOT_HELP: Help = [
   [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '推开'], [['V'], '换肩、拉远'],
 ];
-const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，Y 下车，B 视角，X 回到路上，方向键下切换直播。';
+const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，RB 氮气，Y 下车，B 视角，X 回到路上，方向键下切换直播。';
 const PAD_FOOT = '步行：LT 瞄准，RT 开火，按下左摇杆冲刺，A 跳，B 蹲，X 换弹，Y 上车，LB 掩体，RB 换枪，方向键上推开。';
 const kbd = (k: string) => h('kbd', {}, t(k));
 const pct = (v: number) => `${((v + WORLD_HALF) / (WORLD_HALF * 2)) * 100}%`;
@@ -72,7 +79,7 @@ export class Ui {
   // 选车
   private readonly el = {
     kind: h('div', { class: 'kind' }), name: h('h1'), blurb: h('p', { class: 'blurb' }), bars: [h('i'), h('i'), h('i'), h('i')], swatches: h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': t('车身颜色') }),
-    tabs: [] as HTMLElement[], pins: [] as HTMLElement[], places: [] as HTMLElement[], hint: h('p', { class: 'hint' }), stars: [] as HTMLElement[], starHint: h('span', { class: 'note' }), go: h('button', { class: 'go' }),
+    tabs: [] as HTMLElement[], pins: [] as HTMLElement[], places: [] as HTMLElement[], hint: h('p', { class: 'hint' }), stars: [] as HTMLElement[], starHint: h('span', { class: 'note' }), go: h('button', { class: 'go' }), goText: h('span'),
   };
   // 行车
   private readonly d = {
@@ -108,11 +115,15 @@ export class Ui {
   private walking = false;
   private taught = false;
 
-  constructor(private readonly on: UiEvents) {
+  race!: RaceUi;
+  constructor(private readonly on: UiEvents, private readonly onRace: RaceEventsUi) {
+    document.documentElement.lang = settings.lang === 'en' ? 'en' : 'zh-CN';
     this.loading = h('div', { class: 'loading' }, h('div', { class: 'logo' }, 'RUN'), h('div', { class: 'bar' }, this.bar), this.label);
     this.root.append(this.loading, this.fadeEl);
   }
 
+  /** 换语言前拆掉旧界面 */
+  dispose() { for (const n of [this.radioTimer, this.alertTimer, this.bannerTimer, this.streetTimer, this.footTimer, this.toastTimer]) clearTimeout(n); this.root.replaceChildren(); }
   progress(p: number, label: string) { this.bar.style.width = `${Math.round(p * 100)}%`; this.label.textContent = t(label); }
   fail(message: string) { this.label.className = 'fail'; this.label.textContent = message; }
 
@@ -123,7 +134,7 @@ export class Ui {
     this.buildPause();
     this.buildMap();
     this.buildOver();
-    this.root.append(this.garage, this.hud, this.pause, this.map, this.over, this.toastEl, this.fadeEl, this.loading);
+    this.root.append(this.garage, this.hud, this.pause, this.map, this.over, this.race.sheet, this.race.match, this.toastEl, this.fadeEl, this.loading);
     this.loading.classList.add('done');
     setTimeout(() => this.loading.remove(), 600);
   }
@@ -149,7 +160,7 @@ export class Ui {
       el.tabs.push(b);
       tabs.append(b);
     });
-    el.go.append(t('开车'), kbd('Enter'));
+    el.go.append(el.goText, kbd('Enter'));
     el.go.addEventListener('click', () => on.start());
     const names = [t('极速'), t('加速'), t('操控'), t('耐撞')];
     const stats = h('dl', { class: 'stats' });
@@ -164,16 +175,41 @@ export class Ui {
       } }, name));
       return h('div', { class: 'when' }, h('b', {}, label), seg);
     };
+    const when = () => [pickOne(t('时间'), TIMES.map((q, i) => [i, t(q.name)] as const), () => settings.time, (v) => { settings.time = v; }),
+      pickOne(t('天气'), SKY_KINDS.map((k) => [k as string, t(WEATHER[k].name)] as const), () => settings.sky, (v) => { settings.sky = v; })];
+    this.when = h('div', {}, ...when());
+    this.race = new RaceUi(this.base, this.onRace, []);
+    this.modes = [t('追逐'), t('赛车')].map((name, i) => h('button', { role: 'radio', onclick: () => on.race(!!i) }, name));
+    this.place = h('section', { class: 'place' }, h('h2', {}, t('从哪里出发')), map, list, el.hint);
+    this.heat = this.starPicker();
     this.garage = h('div', { class: 'garage' },
-      h('div', { class: 'brand' }, 'RUN'),
+      h('div', { class: 'brand' }, 'RUN', h('div', { class: 'modes', role: 'radiogroup', 'aria-label': t('玩法') }, ...this.modes)),
+      this.langButton('langs'),
       desktop && h('button', { class: 'quit', onclick: () => desktop!.quit() }, t('退出游戏')),
       touch && h('div', { class: 'touch' }, t('目前需要键盘或手柄，手机触屏还不能开车')),
       h('section', { class: 'car' }, el.kind, el.name, el.blurb, stats, el.swatches),
-      h('section', { class: 'place' }, h('h2', {}, t('从哪里出发')), map, list, el.hint,
-        pickOne(t('时间'), TIMES.map((q, i) => [i, t(q.name)] as const), () => settings.time, (v) => { settings.time = v; }),
-        pickOne(t('天气'), SKY_KINDS.map((k) => [k as string, t(WEATHER[k].name)] as const), () => settings.sky, (v) => { settings.sky = v; })),
-      h('div', { class: 'dock' }, tabs, this.starPicker(), el.go),
+      this.place, this.race.panel,
+      h('div', { class: 'dock' }, tabs, this.heat, this.race.side, el.go),
     );
+  }
+  private when!: HTMLElement;
+  private place!: HTMLElement;
+  private heat!: HTMLElement;
+  private modes: HTMLElement[] = [];
+  /** 语言按钮：写着要换成的那种语言，两种界面都认得出来 */
+  private langButton(cls: string) {
+    const seg = h('div', { class: `seg ${cls}`, role: 'radiogroup', 'aria-label': 'Language / 语言' });
+    for (const [k, name] of [['zh', '中文'], ['en', 'English']] as const) seg.append(h('button', { role: 'radio', lang: k, 'aria-checked': String(settings.lang === k), onclick: () => { if (settings.lang !== k) this.on.lang(); } }, name));
+    return seg;
+  }
+  /** 首页在“追逐”和“赛车”之间切换 */
+  setMode(race: boolean) {
+    this.modes.forEach((b, i) => b.setAttribute('aria-checked', String(!!i === race)));
+    show(this.place, !race);
+    show(this.heat, !race);
+    (race ? this.race.panel : this.place).append(this.when);
+    this.race.mode(race);
+    this.el.goText.textContent = race ? t('匹配') : t('开车');
   }
   private starPicker() {
     const { el, on } = this;
@@ -195,7 +231,7 @@ export class Ui {
     points.forEach((p, i) => { this.el.pins[i].style.left = pct(p.x); this.el.pins[i].style.top = pct(p.z); });
     this.map.querySelectorAll<HTMLElement>('.pin').forEach((e, i) => { e.style.left = pct(points[i].x); e.style.top = pct(points[i].z); });
   }
-  showVehicle(spec: VehicleSpec, index: number, color: number) {
+  showVehicle(spec: VehicleSpec, index: number, color: number, palette: readonly number[] = spec.colors) {
     const { el } = this;
     el.kind.textContent = t(spec.kind);
     el.name.textContent = t(spec.name);
@@ -203,7 +239,7 @@ export class Ui {
     const r = spec.rating;
     [r.speed, r.accel, r.handling, r.tough].forEach((v, i) => { el.bars[i].style.width = `${v * 100}%`; });
     el.tabs.forEach((t, i) => t.setAttribute('aria-checked', String(i === index)));
-    el.swatches.replaceChildren(...spec.colors.map((c, i) => h('button', { role: 'radio', 'aria-label': t('颜色 {0}', i + 1), 'aria-checked': String(i === color), style: { '--c': css(c) }, onclick: () => this.on.color(i) })));
+    el.swatches.replaceChildren(...palette.map((c, i) => h('button', { role: 'radio', 'aria-label': t('颜色 {0}', i + 1), 'aria-checked': String(i === color), style: { '--c': css(c) }, onclick: () => this.on.color(i) })));
   }
   showSpawn(i: number) {
     [this.el.pins, this.el.places].forEach((l) => l.forEach((e, k) => e.setAttribute('aria-checked', String(k === i))));
@@ -215,7 +251,7 @@ export class Ui {
     const { d } = this;
     this.mini = new MiniMap(this.base);
     d.rpmBox.append(d.rpm);
-    for (const [k, what] of KEY_HELP.slice(0, 8)) d.keys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t(what)));
+    for (const [k, what] of KEY_HELP.slice(0, 9)) { const only = k[0] === 'F' ? 'chase' : k[0] === 'Shift' ? 'racer' : ''; d.keys.append(h('div', { class: only }, ...k.map(kbd)), h('div', { class: only }, t(what))); }
     for (const [k, what] of FOOT_HELP.slice(0, 10)) d.footKeys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t(what)));
     d.hpBox.append(d.hp);
     d.radar.append(this.mini.canvas, d.hpBox, h('div', { class: 'where' }, d.road, d.area, d.clock));
@@ -228,11 +264,11 @@ export class Ui {
     d.gun.append(d.gunName, h('div', {}, d.mag, d.spare));
     for (let i = 0; i < 4; i++) d.cross.append(h('i'));
     d.cross.append(h('u'));
-    d.dash.append(d.tires, d.speed, h('div', { class: 'row' }, d.rpmBox, d.gear, h('span', { class: 'unit' }, 'km/h')));
+    d.dash.append(d.tires, d.speed, h('div', { class: 'row' }, d.rpmBox, d.gear, h('span', { class: 'unit' }, 'km/h')), this.race.nitro);
     for (const c of ['fl', 'fr', 'rl', 'rr']) d.tires.append(h('i', { class: c }));
     d.tires.append(h('b', {}, d.body), d.bodyText);
     this.hud = h('div', { class: 'hud', hidden: true },
-      d.radar,
+      this.race.tags, d.radar, this.race.hud, this.race.sign, this.race.count,
       d.street, d.wanted, d.radio, d.alert, d.arrest, d.banner,
       d.dash, d.gun, d.cross, d.mark, d.prompt, d.keys, d.footKeys, d.fps);
     const { tv } = this;
@@ -482,8 +518,9 @@ export class Ui {
     const keys = (list: Help) => { const e = h('dl'); for (const [k, what] of list) e.append(h('dt', {}, ...k.map(kbd)), h('dd', {}, t(what))); return e; };
     const pad = (text: string) => h('p', { class: 'pad' }, t(text));
     this.pause = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': t('暂停') }, h('div', { class: 'pause panel' },
-      h('div', { class: 'acts' }, h('h2', {}, t('暂停')), act(t('继续'), on.resume, 'main'), act(t('回到路上'), on.reset), act(t('换车、换地点'), on.garage), desktop ? act(t('退出游戏'), () => desktop!.quit()) : null),
+      h('div', { class: 'acts' }, h('h2', {}, t('暂停')), act(t('继续'), on.resume, 'main'), act(t('回到路上'), on.reset), (this.again = act(t('重新开始比赛'), on.restart)), act(t('换车、换地点'), on.garage), desktop ? act(t('退出游戏'), () => desktop!.quit()) : null),
       h('div', {}, h('h3', {}, t('设置')), h('div', { class: 'set' },
+        h('span', {}, t('语言')), this.langButton(''),
         h('span', {}, t('画质')), seg,
         ...row('s-full', t('全屏'), full, t('F11 也可以')),
         ...row('s-auto', t('自动调节清晰度'), check('s-auto', () => settings.autoScale, (v) => { settings.autoScale = v; }), t('卡顿时降低分辨率，还不够就换低一档画质')),
@@ -492,6 +529,7 @@ export class Ui {
         ...row('s-inv', t('上下反转'), check('s-inv', () => settings.invertY, (v) => { settings.invertY = v; })),
         ...row('s-shake', t('镜头震动'), check('s-shake', () => settings.shake, (v) => { settings.shake = v; })),
         ...row('s-flow', t('时间和天气会变'), check('s-flow', () => settings.flow, (v) => { settings.flow = v; }), t('关掉就一直停在出发时的样子')),
+        ...row('s-tone', t('琥珀色调'), check('s-tone', () => settings.amber, (v) => { settings.amber = v; }), t('像老式街头赛车片，偏暖、反差大')),
         ...row('s-live', t('新闻直播'), check('s-live', () => settings.live, (v) => { settings.live = v; }), t('2 星起有新闻直升机跟拍，按 N 放大')),
         ...row('s-voice', t('人声配音'), check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), t('播音员、电台、警察和路人的说话声')),
         ...row('s-fps', t('显示帧率'), check('s-fps', () => settings.fps, (v) => { settings.fps = v; show(this.d.fps, v); })))),
@@ -499,6 +537,7 @@ export class Ui {
       h('div', {}, h('h3', {}, t('步行')), keys(FOOT_HELP), pad(PAD_FOOT))));
   }
 
+  private again!: HTMLElement;
   private qualitySeg!: HTMLElement;
   showQuality() { this.qualitySeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === settings.quality))); }
 
@@ -515,17 +554,21 @@ export class Ui {
   openMap(me: { x: number; z: number; yaw: number }, intel: Intel | null) {
     show(this.map, true);
     this.map.classList.toggle('locked', !!intel);
-    this.mapNote.textContent = intel ? t('被追捕时不能传送，按 M 关闭') : t('点红色地名直接过去，按 M 关闭');
+    this.mapNote.textContent = intel?.route ? t('比赛路线，按 M 关闭') : intel ? t('被追捕时不能传送，按 M 关闭') : t('点红色地名直接过去，按 M 关闭');
     drawBigMap(this.mapCanvas, this.base, me, true, intel);
   }
 
-  screen(s: 'garage' | 'drive' | 'pause' | 'map' | 'busted') {
+  screen(s: 'garage' | 'drive' | 'pause' | 'map' | 'busted' | 'result') {
     show(this.garage, s === 'garage');
     show(this.hud, s !== 'garage');
     show(this.pause, s === 'pause');
     show(this.map, s === 'map');
     show(this.over, s === 'busted');
-    this.hud.classList.toggle('dim', s === 'busted');
+    const racing = !this.race.hud.hidden;
+    show(this.again, racing);
+    this.hud.classList.toggle('racing', racing);
+    if (s !== 'result') this.race.closeResults();
+    this.hud.classList.toggle('dim', s === 'busted' || s === 'result');
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (s === 'garage') this.lastStreet = '';
   }

@@ -81,6 +81,10 @@ export class Pursuit {
   private gunTimer = 0;
   /** 测试时可关掉设卡 */
   allowBlocks = true;
+  /** 警察不管（赛车时可以关掉） */
+  off = false;
+  /** 别的车手：追捕时要绕开 */
+  others: Obstacle[] = [];
   private readonly scene: Scene;
   private ids = 0;
   private spawnTimer = 0;
@@ -125,7 +129,7 @@ export class Pursuit {
     return a.distanceTo(p.pos) < range * (p.exposure ?? 1) && clear(this.physics, a.x, a.y + 1.3, a.z, p.pos.x, p.pos.y + 0.9, p.pos.z);
   }
   crime(kind: Crime, p: Suspect, scale = 1) {
-    if (this.busted) return;
+    if (this.busted || this.off) return;
     const seen = this.witnessed(p);
     if (seen) this.known = true;
     this.wanted.crime(kind, p.pos, seen, scale);
@@ -162,6 +166,13 @@ export class Pursuit {
     this.scene.player = p;
     this.wanted.force(stars, p.pos);
     this.spawnTimer = 0.4;
+  }
+  /** 有人报了警：直接出动 */
+  tip(stars: number, p: Suspect) {
+    if (this.off || this.wanted.stars >= stars) return;
+    this.scene.player = p;
+    this.wanted.force(stars, p.pos);
+    this.spawnTimer = Math.min(this.spawnTimer, 0.6);
   }
   reset() {
     this.wanted.clear();
@@ -237,8 +248,8 @@ export class Pursuit {
     for (const u of this.units) o.push({ x: u.car.pos.x, y: u.car.pos.y, z: u.car.pos.z, r: 1, vx: u.car.vel.x, vz: u.car.vel.z });
     this.traffic.obstacles = this.blocks.flatMap((b) => b.obstacles);
     for (const q of this.squad.officers) o.push({ x: q.pos.x, y: q.pos.y, z: q.pos.z, r: 0.45, vx: q.body.vel.x, vz: q.body.vel.z, live: true });
-    o.push(...this.traffic.obstacles.filter((q) => q.r < 2));
-    if (!wanted.stars) this.patrolWatch(p, dt);
+    o.push(...this.traffic.obstacles.filter((q) => q.r < 2), ...this.others);
+    if (!wanted.stars && !this.off) this.patrolWatch(p, dt);
     this.arresting(p, dt);
     for (const b of this.blocks) this.guard(b, p, dt);
   }
@@ -335,7 +346,7 @@ export class Pursuit {
   update(dt: number, player: Suspect) {
     this.scene.player = player;
     const { wanted } = this;
-    this.traffic.patrols = wanted.stars ? 0 : 2;
+    this.traffic.patrols = wanted.stars || this.off ? 0 : 2;
     if (player.pos) this.squad.update(player, this.visible);
     for (const u of [...this.units]) {
       const d = u.car.pos.distanceTo(player.pos);
