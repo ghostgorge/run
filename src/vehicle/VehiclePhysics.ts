@@ -3,6 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import { approach, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { GROUPS, type Physics, RAPIER, STEP_DT, type Surface } from '../core/physics';
 import { Damage } from './damage';
+import { Hull } from './Hull';
 import type { VehicleSpec } from './specs';
 
 /**
@@ -91,21 +92,24 @@ export class VehiclePhysics {
   health = 1;
   pull = 0;
   readonly damage: Damage;
+  /** 船才有：浮力、水阻和推力 */
+  readonly hull: Hull | null;
   /** 最近一次撞击在车身上的位置（局部） */
   readonly hitAt = new Vector3();
 
   private readonly k: number;
   private readonly c: number;
   private readonly rest: number;
-  private readonly inertia: Vector3;
-  private readonly drag: number;
+  readonly inertia: Vector3;
+  readonly drag: number;
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   private readonly expected = new Vector3();
-  private readonly gravity: number;
+  readonly gravity: number;
 
   constructor(readonly physics: Physics, readonly spec: VehicleSpec) {
     const s = spec;
     this.damage = new Damage(spec);
+    this.hull = spec.boat ? new Hull(this) : null;
     this.gravity = -physics.world.gravity.y;
     const desc = RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setCanSleep(false).setLinearDamping(0).setAngularDamping(0.35);
     const k = s.bike ? 1.5 : 1;
@@ -144,6 +148,7 @@ export class VehiclePhysics {
       d.setDensity(0).setFriction(0.18).setRestitution(0.12).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setCollisionGroups(GROUPS.vehicle);
       this.physics.world.createCollider(d, this.body);
     };
+    if (this.hull) { this.hull.shapes().forEach(add); return; }
     const hw = s.width / 2;
     const hl = s.length / 2;
     const y0 = s.clearance + (s.bike ? 0.1 : 0.06);
@@ -165,6 +170,7 @@ export class VehiclePhysics {
 
   /** 扎破一个轮胎；摩托前后各算一个 */
   puncture(i: number) {
+    if (this.spec.boat) return false;
     const list = this.spec.bike ? [i & 2, (i & 2) + 1] : [i];
     let hit = false;
     for (const k of list) if (!this.wheels[k].flat) { this.wheels[k].flat = true; hit = true; }
@@ -221,6 +227,8 @@ export class VehiclePhysics {
     const abs = Math.abs(speed);
     const lat = this.vel.dot(this.left);
     this.sideslip = abs > 2 ? Math.atan2(lat, abs) : 0;
+
+    if (this.hull) { this.expected.set(0, -this.gravity * dt, 0); this.hull.pre(input); return; }
 
     // ── 油门 / 刹车 / 倒车 ──
     let drive = input.throttle;
@@ -424,15 +432,15 @@ export class VehiclePhysics {
     const s = this.spec;
     return s.mass * s.pull * this.boost * this.health * Math.min(1, (s.powerSpeed * this.boost) / Math.max(abs, 0.1));
   }
-  private push(impulse: Vector3, at: Vector3) {
+  push(impulse: Vector3, at: Vector3) {
     this.body.applyImpulseAtPoint(impulse, at, true);
     this.expected.addScaledVector(impulse, 1 / this.spec.mass);
   }
-  private twist(axis: Vector3, amount: number) {
+  twist(axis: Vector3, amount: number) {
     this.body.applyTorqueImpulse({ x: axis.x * amount, y: axis.y * amount, z: axis.z * amount }, true);
   }
   /** 把车身向上方向拉回竖直（摩托全程使用，汽车仅腾空时） */
-  private upright(gain: number, damping: number, dt: number) {
+  upright(gain: number, damping: number, dt: number) {
     const tilt = v.b.copy(this.up).cross(UP);
     // 只修正侧倾和俯仰，不影响航向
     const w = v.a.copy(this.ang).addScaledVector(this.up, -this.ang.dot(this.up));

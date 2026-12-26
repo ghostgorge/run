@@ -51,6 +51,30 @@ export function riverMask(x: number, z: number) {
   return 1 - smoothstep(h - 14, h + 20, riverDistance(x, z));
 }
 
+/** 河边的码头：side 为 -1 西岸、1 东岸 */
+export interface Dock { id: string; name: string; z: number; side: 1 | -1; /** 河心到岸的方向 */ mx: number; mz: number; /** 沿河方向 */ tx: number; tz: number; cx: number; cz: number; half: number }
+const dock = (id: string, name: string, z: number, side: 1 | -1): Dock => {
+  const s = riverSlope(z);
+  const l = Math.hypot(1, s);
+  const mx = side / l; const mz = (-s * side) / l;
+  return { id, name, z, side, mx, mz, tx: -mz * 1, tz: mx * 1, cx: riverX(z), cz: z, half: riverHalf(z) };
+};
+export const DOCKS: readonly Dock[] = [
+  dock('north', '北码头', -205, -1), dock('west', '滨江码头', 128, -1), dock('south', '老城码头', 505, -1), dock('east', '河东码头', -118, 1), dock('farm', '麦田码头', 470, 1),
+];
+/** 栈桥离河心多远接到岸上，以及它沿河方向的位置 */
+export const DOCK_GATE = { from: 73, at: -9, half: 1.7 };
+/** 码头局部坐标 → 世界坐标：a 沿河，b 离河心 */
+export const dockPoint = (d: Dock, a: number, b: number) => ({ x: d.cx + d.tx * a + d.mx * b, z: d.cz + d.tz * a + d.mz * b });
+/** 世界坐标离哪个码头的栈桥口很近：护栏留口子，不种树 */
+export function dockGate(x: number, z: number, margin = 0) {
+  return DOCKS.some((d) => {
+    const dx = x - d.cx; const dz = z - d.cz;
+    const a = dx * d.tx + dz * d.tz; const b = dx * d.mx + dz * d.mz;
+    return Math.abs(a - DOCK_GATE.at) < DOCK_GATE.half + margin && b > d.half - 12 && b < DOCK_GATE.from + 6;
+  });
+}
+
 // ───────────────────────── 地形 ─────────────────────────
 
 export const MOUNTAIN = { x: 500, z: -440, r: 335, h: 94 };

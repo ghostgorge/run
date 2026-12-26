@@ -9,6 +9,9 @@ import { BikeKit, smokedGlass } from './bike';
 import { buildChassis } from './chassis';
 import { Cockpit, type Shell } from './cockpit';
 import { decalTexture } from './decals';
+import { boatLamps, BoatKit, buildBoat } from './boat';
+import { PLAYER } from '../foot/outfits';
+import type { Outfit } from '../foot/figure';
 import type { RimId, ShapeId, VehicleSpec } from './specs';
 import { wingsOf } from './tuning';
 
@@ -17,11 +20,11 @@ import { wingsOf } from './tuning';
  * 局部坐标与物理一致：+Z 车头，+X 左侧，y=0 为地面。
  */
 
-type P3 = [number, number, number];
+export type P3 = [number, number, number];
 type Curve = [number, number][];
 type Part = 'paint' | 'trim' | 'metal' | 'glass' | 'head' | 'tail';
 export type Parts = Record<Part, Geo>;
-const newParts = (): Parts => ({ paint: new Geo(), trim: new Geo(), metal: new Geo(), glass: new Geo(), head: new Geo(), tail: new Geo() });
+export const newParts = (): Parts => ({ paint: new Geo(), trim: new Geo(), metal: new Geo(), glass: new Geo(), head: new Geo(), tail: new Geo() });
 
 const BLACK = rgb(0x15171a);
 const RUBBER = rgb(0x1b1c1e);
@@ -188,7 +191,7 @@ const SHAPES: Partial<Record<ShapeId, CarShape>> = {
 
 type Surf = (u: number, v: number) => P3;
 /** 在曲面上铺网格；法线取自曲面本身，off 为沿法线外移 */
-function patch(g: Geo, f: Surf, u0: number, u1: number, v0: number, v1: number, nu: number, nv: number, col: RGB, off = 0, flip = false) {
+export function patch(g: Geo, f: Surf, u0: number, u1: number, v0: number, v1: number, nu: number, nv: number, col: RGB, off = 0, flip = false) {
   const base = g.count;
   const e = 1e-3;
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
@@ -749,7 +752,7 @@ export function wheelGeometry(spec: VehicleSpec): BufferGeometry {
 }
 
 /** 沿 z 排列的椭圆截面放样 */
-function loft(g: Geo, secs: { z: number; y: number; w: number; h: number }[], col: RGB, pow = 2.4) {
+export function loft(g: Geo, secs: { z: number; y: number; w: number; h: number }[], col: RGB, pow = 2.4) {
   const n = 16;
   const base = g.count;
   const pt = (s: (typeof secs)[number], i: number): P3 => {
@@ -873,7 +876,7 @@ export interface VehicleModel {
   mats: CarMaterials;
   fork?: Group;
   rider?: Group;
-  kit?: BikeKit;
+  kit?: BikeKit | BoatKit;
   cockpit?: Cockpit;
   /** 进入车内视角 */
   enter?(): Cockpit;
@@ -896,7 +899,7 @@ const addParts = (to: Group, parts: Parts, m: CarMaterials, depth?: Material) =>
   }
 };
 
-export function createVehicleModel(spec: VehicleSpec, color: number, dents?: Dents): VehicleModel {
+export function createVehicleModel(spec: VehicleSpec, color: number, dents?: Dents, who: Outfit = PLAYER): VehicleModel {
   const root = new Group();
   const body = new Group();
   const cabin = new Group();
@@ -904,13 +907,20 @@ export function createVehicleModel(spec: VehicleSpec, color: number, dents?: Den
   let depth: Material | undefined;
   root.add(body);
   body.add(cabin);
-  const wg = wheelGeometry(spec);
+  const wg = spec.boat ? null! : wheelGeometry(spec);
   const wheelMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
   const model: VehicleModel = {
     root, body, cabin, under: new Group(), arms: [], wheels: [], mats, eye: new Vector3(),
     setColor(hex) { mats.paint.color.setHex(hex); },
   };
-  if (spec.bike) {
+  if (spec.boat) {
+    const b = buildBoat(spec);
+    addParts(body, b.parts, mats);
+    const kit = (model.kit = new BoatKit(spec, body, b, (to, parts) => addParts(to, parts, mats), who));
+    model.rider = kit.rider;
+    model.eye.copy(BoatKit.EYE);
+    if (b.beacon) model.beacon = { lamps: kit.lamps, ...b.beacon };
+  } else if (spec.bike) {
     const b = buildBike(spec);
     addParts(body, b.parts, mats);
     model.fork = new Group();
@@ -990,6 +1000,7 @@ const middle = (g: Geo[]) => {
   return n ? { x: x / n, y: y / n, z: z / n } : null;
 };
 export function lampSpots(spec: VehicleSpec): LampSpots {
+  if (spec.boat) return boatLamps(spec);
   const key = spec.shape ?? spec.id;
   let s = spots.get(key);
   if (!s) {

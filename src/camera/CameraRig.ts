@@ -4,6 +4,7 @@ import { GROUPS, type Physics, RAPIER } from '../core/physics';
 import { settings } from '../core/settings';
 import type { VehicleModel } from '../vehicle/models';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
+import { WATER_Y } from '../world/layout';
 
 export type ViewId = 'near' | 'far' | 'inside' | 'hood' | 'cinema' | 'aerial';
 export const VIEWS: { id: ViewId; name: string }[] = [
@@ -101,12 +102,12 @@ export class CameraRig {
       const slide = car.speed > 4 ? clamp(car.sideslip, -0.7, 0.7) * 0.55 : 0;
       this.yaw = dampAngle(this.yaw, heading + slide, lerp(5.2, 7.5, fast), dt);
       this.height = damp(this.height, pos.y, 14, dt);
-      const base = (far ? 1.75 : 1.22) * spec.length * (spec.bike ? 1.75 : 1) + (far ? 1.6 : 0.6);
+      const base = (far ? 1.75 : 1.22) * spec.length * (spec.bike ? 1.75 : spec.boat ? 0.92 : 1) + (far ? 1.6 : 0.6);
       this.boom = damp(this.boom, clamp(car.longAccel * 0.035, -0.5, 0.75), 4, dt);
       const want = base + this.boom + fast * 0.9;
       const yaw = this.yaw + this.lookYaw + this.back * Math.PI;
       const pitch = (far ? 0.25 : 0.19) + this.lookPitch;
-      const eye = spec.height * (far ? 0.95 : 0.86);
+      const eye = spec.boat ? (far ? 2 : 1.55) : spec.height * (far ? 0.95 : 0.86);
       const head = _a.set(pos.x, this.height + eye, pos.z);
       const cp = Math.cos(pitch);
       const dir = _b.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
@@ -114,19 +115,20 @@ export class CameraRig {
       cam.position.copy(head).addScaledVector(dir, this.dist);
       const floor = this.physics.groundY(cam.position.x, cam.position.y + 2.5, cam.position.z);
       if (floor !== null && cam.position.y < floor + 0.45) cam.position.y = floor + 0.45;
+      if (spec.boat) cam.position.y = Math.max(cam.position.y, WATER_Y + 0.5);
       cam.up.set(0, 1, 0);
       cam.lookAt(head.addScaledVector(dir, -4));
       fov = lerp(60, 78, fast);
     } else if (this.view === 'inside' || this.view === 'hood') {
       if (this.view === 'inside') { _a.copy(model.eye); if (spec.bike) _a.applyAxisAngle(_z, car.lean); }
-      else _a.set(0, spec.bike ? 1.24 : spec.height * 0.66 + (spec.height > 1.7 ? 0.24 : 0.34), spec.bike ? 0.6 : spec.length * 0.2);
+      else _a.set(0, spec.bike ? 1.24 : spec.boat ? 1.35 : spec.height * 0.66 + (spec.height > 1.7 ? 0.24 : 0.34), spec.bike ? 0.6 : spec.boat ? spec.length * 0.16 : spec.length * 0.2);
       cam.position.copy(_a).applyQuaternion(rot).add(pos);
       _q.copy(rot).multiply(_flip);
       if (spec.bike) _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -car.lean * 0.55));
       _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.lookYaw + this.back * Math.PI));
-      _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -this.lookPitch - (this.view === 'inside' ? (spec.bike ? 0.26 : 0.07) : 0.03)));
+      _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -this.lookPitch - (this.view === 'inside' ? (spec.bike ? 0.26 : spec.boat ? 0.18 : 0.07) : 0.03)));
       cam.quaternion.copy(_q);
-      fov = lerp(this.view === 'inside' ? (spec.bike ? 74 : 68) : 64, 82, fast);
+      fov = lerp(this.view === 'inside' ? (spec.bike || spec.boat ? 74 : 68) : 64, 82, fast);
       near = 0.06;
     } else if (this.view === 'cinema') {
       this.cinema(dt, car, pos);
@@ -198,7 +200,7 @@ export class CameraRig {
         const p = target.clone().addScaledVector(dir, ahead).addScaledVector(right, side);
         const g = this.physics.groundY(p.x, target.y + 12, p.z);
         if (g === null) continue;
-        p.y = g + (this.cineKind === 0 ? 0.7 + Math.random() * 1.2 : 4 + Math.random() * 5);
+        p.y = Math.max(g, WATER_Y) + (this.cineKind === 0 ? 0.7 + Math.random() * 1.2 : 4 + Math.random() * 5);
         this.cineFrom.copy(p);
         if (this.visible(p, target)) break;
       }

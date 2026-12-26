@@ -1,7 +1,7 @@
 import { WIRES } from './wires';
 import { ShapeUtils, Vector2 } from 'three';
 import { Batcher, type BoxCollider, dirQuat, type RGB, rgb, TriSoup } from '../core/geo';
-import { INTERCHANGES, riverDistance, riverHalf, WORLD_HALF } from './layout';
+import { dockGate, INTERCHANGES, riverDistance, riverHalf, WORLD_HALF } from './layout';
 import { type Incident, type Node, type Pt, type Road, type RoadNetwork, rightOf, type Sample, STEP } from './network';
 import type { Terrain } from './terrain';
 
@@ -175,7 +175,11 @@ function buildRoad(net: RoadNetwork, terrain: Terrain, batch: Batcher, out: Road
     const g = batch.get('concrete', p.x, p.z);
     g.box(p.x, p.y - 2.3, p.z, outer * 1.75, 0.95, 2.2, yaw, CONCRETE);
     for (const k of outer > 11 ? [-0.55, 0, 0.55] : [-0.5, 0.5]) {
-      g.cyl(p.x + r.x * outer * k, -7, p.z + r.z * outer * k, 1.15, 1.05, p.y + 4.8, 10, CONCRETE, false);
+      const x = p.x + r.x * outer * k; const z = p.z + r.z * outer * k;
+      g.cyl(x, -7, z, 1.15, 1.05, p.y + 4.8, 10, CONCRETE, false);
+      // 船和游泳的人会碰到
+      const h = (p.y - 2 + 7) / 2;
+      out.boxes.push({ x, y: h - 7, z, hx: 0.98, hy: h, hz: 0.98, q: dirQuat(p.tx, 0, p.tz), kind: 'building' });
     }
   }
   // 高速跨过乡道的桥洞：路两边各一排桥墩
@@ -212,6 +216,7 @@ function railFor(net: RoadNetwork, terrain: Terrain, road: Road, p: Sample, r: {
   }
   const below = p.y - terrain.height(p.x + r.x * side * (outer + 11), p.z + r.z * side * (outer + 11));
   if (p.bridge) return spec.sidewalk > 0 ? 'railing' : 'barrier';
+  if (spec.sidewalk > 0 && dockGate(ex, ez, 0.6)) return 'none';
   if (spec.sidewalk > 0) return riverDistance(ex + r.x * side * 14, ez + r.z * side * 14) < riverHalf(ez) + 26 ? 'railing' : 'none';
   if (kind === 'highway') return drop > 1.3 ? 'barrier' : 'steel';
   if (kind === 'ramp') return drop > 1.1 ? 'barrier' : below > 1.6 ? 'steel' : 'none';
@@ -409,6 +414,7 @@ function cableBridge(net: RoadNetwork, batch: Batcher, out: RoadColliders, road:
       g.beam(foot, deck, 2.6, 2.2, WHITE);
       g.beam(deck, head, 2.2, 1.8, WHITE);
       out.boxes.push({ x: foot[0], y: p.y + 1, z: foot[2], hx: 1.1, hy: 8, hz: 1.3, q: dirQuat(p.tx, 0, p.tz), kind: 'building' });
+      { const h = (p.y - 7 + 7) / 2; out.boxes.push({ x: foot[0], y: h - 7, z: foot[2], hx: 1.1, hy: h, hz: 1.3, q: dirQuat(p.tx, 0, p.tz), kind: 'building' }); }
       for (let c = 1; c <= 9; c++) {
         for (const d of [-1, 1]) {
           const t = s + d * (d === sgn ? (reach - tower) * (0.16 + 0.84 * (c / 9)) : (tower - 1.5) * (0.24 + 0.76 * (c / 9)));

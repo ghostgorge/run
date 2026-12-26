@@ -4,6 +4,7 @@ import type { Lights } from '../fx/Lights';
 import { clamp, damp } from '../core/math';
 import { AIR } from '../world/air';
 import { STEP_DT } from '../core/physics';
+import type { Outfit } from '../foot/figure';
 import { createVehicleModel, lampSpots, type VehicleModel } from './models';
 import type { VehiclePhysics } from './VehiclePhysics';
 
@@ -21,7 +22,7 @@ export class VehicleView {
   near = true;
   private brake = 0;
 
-  constructor(readonly car: VehiclePhysics, color: number) { this.model = createVehicleModel(car.spec, color, car.damage.dents); }
+  constructor(readonly car: VehiclePhysics, color: number, who?: Outfit) { this.model = createVehicleModel(car.spec, color, car.damage.dents, who); }
 
   update(alpha: number, dt: number) {
     const { car, model: m } = this;
@@ -31,7 +32,8 @@ export class VehicleView {
     m.root.position.copy(this.pos);
     m.root.quaternion.copy(this.rot);
     const lag = (alpha - 1) * STEP_DT;
-    if (s.bike) {
+    if (s.boat) m.kit?.update(car, dt, this.first, this.near);
+    else if (s.bike) {
       m.body.rotation.z = car.lean;
       for (const i of [0, 1]) {
         const a = car.wheels[i * 2];

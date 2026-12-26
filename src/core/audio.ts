@@ -171,6 +171,21 @@ export class GameAudio {
     gain.gain.setTargetAtTime(on ? 0.34 : 0, c.currentTime, on ? 0.05 : 0.12);
     tone.frequency.setTargetAtTime(on ? 1900 : 700, c.currentTime, on ? 0.35 : 0.1);
   }
+  private flow: { gain: GainNode; tone: BiquadFilterNode } | null = null;
+  /** 船身劈开水面的声音 */
+  wash(k: number) {
+    const c = this.ctx;
+    if (!c || (k <= 0 && !this.flow)) return;
+    if (!this.flow) {
+      const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true;
+      const tone = c.createBiquadFilter(); tone.type = 'bandpass'; tone.frequency.value = 500; tone.Q.value = 0.45;
+      const gain = c.createGain(); gain.gain.value = 0;
+      s.connect(tone).connect(gain).connect(this.outdoor); s.start();
+      this.flow = { gain, tone };
+    }
+    this.flow.gain.gain.setTargetAtTime(k * 0.3, c.currentTime, 0.09);
+    this.flow.tone.frequency.setTargetAtTime(420 + 1500 * k, c.currentTime, 0.15);
+  }
   /** 新闻片头的三声短音 */
   jingle() {
     const c = this.ctx;

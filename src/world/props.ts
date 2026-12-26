@@ -3,7 +3,7 @@ import {
 } from 'three';
 import { Batcher, type BoxCollider, type CylCollider, Geo, rgb, type RGB } from '../core/geo';
 import { makeRng, noise2, pick, range, smoothstep } from '../core/math';
-import { INTERCHANGES, MOUNTAIN, riverDistance, riverHalf, riverX, WORLD_HALF } from './layout';
+import { dockGate, INTERCHANGES, MOUNTAIN, riverDistance, riverHalf, riverX, WORLD_HALF } from './layout';
 import { type RoadNetwork, rightOf } from './network';
 import { PropField } from './PropField';
 import { TreeField } from './TreeField';
@@ -126,6 +126,8 @@ export interface PropsOut {
   lamps: Lamp[];
   lampOf: Map<Prop, number>;
   field: PropField;
+  /** 河上来回走的渔船 */
+  boats: readonly { mesh: Mesh }[];
   /** reach 细节距离的倍率 */
   update(camera: Vector3, time: number, dt: number, reach: number): void;
 }
@@ -312,6 +314,7 @@ export function buildProps(
   for (let z = -425; z < 580; z += 11) {
     const x = riverX(z) - 60;
     if (net.query(x, z, 14).length) continue;
+    if (dockGate(x, z, 3.4)) { for (let k = 0; k < 2; k++) r(); continue; }
     plant('broad', x, z, terrain.height(x, z), range(r, 0.8, 1.05));
     if (r() < 0.35) prop('bench', x + 3.4, terrain.height(x + 3.4, z + 4), z + 4, Math.PI / 2);
   }
@@ -382,7 +385,7 @@ export function buildProps(
   }
   for (let z = -418; z < 575; z += 27) {
     const x = riverX(z) - 57 + range(r2, -1.5, 1.5);
-    if (!net.query(x, z, 14).length && clear(x, z, 1.8)) thicket(x, z, (a, b) => terrain.height(a, b));
+    if (!net.query(x, z, 14).length && !dockGate(x, z, 2.4) && clear(x, z, 1.8)) thicket(x, z, (a, b) => terrain.height(a, b));
   }
   // 人行道上的花坛：齐腰高，能蹲在后面
   for (const road of net.roads) {
@@ -490,7 +493,7 @@ export function buildProps(
   return {
     group, props, trees, boxes, parked, lamps, lampOf, bushes: treeList.filter((q) => q.type === 'bush').map((q) => ({ x: q.x, z: q.z, r: 1.15 * q.s })),
     crowns: treeList.filter((q) => q.type !== 'bush').map((q) => { const [r, y, h] = CROWN[q.type as keyof typeof CROWN]; return { x: q.x, z: q.z, r: r * q.s, y: q.y + y * q.s, h: h * q.s }; }),
-    field,
+    field, boats,
     update(cam, time, dt, reach) {
       woods.update(cam);
       field.update(cam, reach);

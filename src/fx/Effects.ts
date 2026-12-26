@@ -5,6 +5,7 @@ import { clamp01 } from '../core/math';
 import { airUniforms } from '../world/air';
 import type { Surface } from '../core/physics';
 import type { VehiclePhysics, Wheel } from '../vehicle/VehiclePhysics';
+import { Wakes } from './Wake';
 
 const SKIDS = 2600;
 const PUFFS = 620;
@@ -167,10 +168,11 @@ export class Effects {
   readonly group = new Group();
   private readonly skids = new SkidMarks();
   private readonly puffs = new Particles();
+  private readonly wakes = new Wakes();
   private emit = 0;
 
-  constructor() { this.group.add(this.skids.mesh, this.puffs.mesh); }
-  reset() { this.skids.cut(); }
+  constructor() { this.group.add(this.skids.mesh, this.puffs.mesh, this.wakes.group); }
+  reset() { this.skids.cut(); this.wakes.clear(); }
 
   /** 每个物理步：记录胎痕 */
   step(car: VehiclePhysics) {
@@ -190,6 +192,7 @@ export class Effects {
     for (; this.emit >= 1; this.emit--) {
       for (const car of cars) {
         const speed = car.vel.length();
+        if (car.hull) { this.spray(car, speed); continue; }
         for (const w of car.wheels) {
           if (!w.contact || (car.spec.bike && !w.left)) continue;
           // 爆胎后轮圈擦地
@@ -200,7 +203,36 @@ export class Effects {
         }
       }
     }
+    this.wakes.update(dt, cars.filter((c) => c.hull));
     this.puffs.update(dt, cam);
+  }
+  /** 船头两侧掀起的水帘，船尾螺旋桨打起的水柱 */
+  private spray(car: VehiclePhysics, speed: number) {
+    const h = car.hull!;
+    const { spec: s, fwd, left, pos, vel } = car;
+    const wet = clamp01(h.wet * 2.6);
+    if (h.slap > 1.2) {
+      for (let i = 0; i < 10 + h.slap * 3; i++) { const k = i % 2 ? 1 : -1; const a = rnd(-0.3, 0.4) * s.length; this.drop(pos.x + left.x * k * s.width * 0.5 + fwd.x * a, 0.1, pos.z + left.z * k * s.width * 0.5 + fwd.z * a, vel.x * 0.5 + left.x * k * rnd(2, 5), rnd(1.5, 3 + h.slap * 0.5), vel.z * 0.5 + left.z * k * rnd(2, 5), 0.42, rnd(0.6, 1.3)); }
+      h.slap = 0;
+    }
+    if (speed < 3 || wet < 0.1) return;
+    const k = clamp01((speed - 3) / 18) * wet;
+    // 越快，水帘离船头越远；压弯时低的一侧水更大
+    const at = 0.3 - 0.34 * h.plane;
+    for (const side of [1, -1]) {
+      const lean = 1 + clamp01(-left.y * side * 2.4);
+      if (Math.random() > k * 0.85 * lean) continue;
+      const a = (at + rnd(-0.05, 0.05)) * s.length;
+      const w = s.width * 0.47;
+      this.drop(pos.x + left.x * side * w + fwd.x * a, 0.08, pos.z + left.z * side * w + fwd.z * a, vel.x * 0.72 + left.x * side * rnd(2.2, 4.6) * (0.6 + k), rnd(0.9, 2.5) * (0.5 + k), vel.z * 0.72 + left.z * side * rnd(2.2, 4.6) * (0.6 + k), 0.3 * k * lean, rnd(0.5, 1.15) * (0.6 + k * 0.6));
+    }
+    if (Math.random() < clamp01(car.throttle) * wet * 0.8) {
+      const side = Math.random() < 0.5 ? 0.42 : -0.42; const a = -s.length * 0.56;
+      this.drop(pos.x + left.x * side + fwd.x * a, 0.02, pos.z + left.z * side + fwd.z * a, vel.x * 0.45 + rnd(-0.7, 0.7), rnd(1.4, 2.6 + k * 2.4), vel.z * 0.45 + rnd(-0.7, 0.7), 0.3 + 0.12 * k, rnd(0.6, 1.4));
+    }
+  }
+  private drop(x: number, y: number, z: number, vx: number, vy: number, vz: number, a: number, size: number) {
+    this.puffs.add({ x, y, z, vx, vy, vz, age: 0, life: rnd(0.4, 0.85), s0: size * 0.24, s1: size, a, r: 0.86, g: 0.92, b: 0.95, rot: rnd(0, 6), grav: 8.5, stretch: 0 });
   }
   /** 报废的车冒黑烟 */
   smolder(at: Vector3, k = 1) {

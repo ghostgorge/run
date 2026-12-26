@@ -378,8 +378,9 @@ export class Ui {
   starPop() { const { wanted } = this.d; wanted.classList.remove('pop'); void wanted.offsetWidth; wanted.classList.add('pop'); }
   arrest(v: number) { if (this.d.arrest.classList.contains('fix')) return; show(this.d.arrest, v > 0.04); this.d.arrestText.textContent = this.walking ? t('被抓住了，按 E 推开') : t('被围住了，快冲出去'); this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`; }
   /** 车况：耐久、哪个轮胎爆了、是否着火 */
-  condition(flat: boolean[], hp = 100, fire = false) {
+  condition(flat: boolean[], hp = 100, fire = false, boat = false) {
     const { tires, body, bodyText } = this.d;
+    tires.classList.toggle('boat', boat);
     const burst = flat.some(Boolean);
     show(tires, burst || hp < 99 || fire);
     flat.forEach((f, i) => tires.children[i].classList.toggle('flat', f));

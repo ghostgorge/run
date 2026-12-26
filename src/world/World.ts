@@ -4,12 +4,14 @@ import {
 import { type Canopy, canopyIndex } from '../air/AirUnit';
 import { Batcher, type BoxCollider, type CylCollider } from '../core/geo';
 import { buildBuildings } from './buildings';
+import { buildDocks } from './docks';
 import { makeFields } from './fields';
 import { foliageMaterial, Grass, wind } from './foliage';
 import { ROAD_SPECS, type RoadKind, WORLD_HALF } from './layout';
 import { RoadNetwork } from './network';
 import { lit, normalFrom, rooms, weather } from './materials';
 import { AIR } from './air';
+import { signTexture } from './signs';
 import { NightMap } from './nightmap';
 import { buildProps, type ParkedSpot, type Prop, type PropsOut } from './props';
 import { buildRoadMeshes, type RoadColliders } from './roadMesh';
@@ -29,6 +31,8 @@ export class World {
   colliders!: WorldColliders;
   props: Prop[] = [];
   get field() { return this.propsOut.field; }
+  /** 河上来回走的渔船 */
+  get barges() { return this.propsOut.boats.map((b) => b.mesh); }
   parked: ParkedSpot[] = [];
   bushes: { x: number; z: number; r: number }[] = [];
   /** 某处附近的树冠 */
@@ -65,6 +69,7 @@ export class World {
     const small = new Batcher(130);
     const b = buildBuildings(this.net, this.terrain, batch, small);
     this.feet = b.feet;
+    const docks = buildDocks(this.terrain, batch, b.feet);
     progress(0.64, '种下树木');
     await pause();
     const p = buildProps(this.net, this.terrain, b.feet, fields, batch, mats);
@@ -73,7 +78,7 @@ export class World {
     this.parked = p.parked;
     this.bushes = p.bushes;
     this.canopies = canopyIndex(p.crowns);
-    this.night = new NightMap((x, z) => this.terrain.height(x, z), [...p.lamps, ...b.lamps]);
+    this.night = new NightMap((x, z) => this.terrain.height(x, z), [...p.lamps, ...b.lamps, ...docks.lamps]);
     this.lampOf = p.lampOf;
     this.group.add(this.night.mesh);
     progress(0.76, '整理场景');
@@ -88,7 +93,7 @@ export class World {
     const dress = small.build(mats, new Set(), close);
     for (const m of [...dress.children, ...close.children] as Mesh[]) this.dress.push({ mesh: m, cast: m.castShadow, only: m.parent === close, x: m.geometry.boundingSphere!.center.x, z: m.geometry.boundingSphere!.center.z, r: m.geometry.boundingSphere!.radius });
     this.group.add(dress);
-    this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes], cyls: [...b.cyls, ...p.trees] };
+    this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes, ...docks.boxes], cyls: [...b.cyls, ...p.trees, ...docks.cyls] };
   }
 
   update(camera: Vector3, time: number, dt: number) {
@@ -149,6 +154,7 @@ export class World {
     const blade = bladeTexture();
     const walk = sidewalkTexture();
     const roof = tileTexture();
+    const sign = signTexture();
     const mats: Record<string, Material> = {
       ground: groundMat,
       asphalt: weather(std(asphaltTexture(), 0.92), { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28, pool: 1 }),
@@ -165,9 +171,10 @@ export class World {
       foliage: foliageMaterial(),
       prop: lit(std(null, 0.62)),
       shop: facade(shopTexture(), 'shop', 1),
+      sign: std(sign, 0.55, { emissive: new Color(0xffffff), emissiveMap: sign, emissiveIntensity: 0.06 }),
       blade: std(blade, 0.5, { emissive: new Color(0xffffff), emissiveMap: blade, emissiveIntensity: 0.55 }),
     };
-    this.signs.push([mats.lantern as MeshStandardMaterial, 0.35, 3.4], [mats.billboard as MeshStandardMaterial, 0.12, 0.95], [mats.blade as MeshStandardMaterial, 0.55, 2.1]);
+    this.signs.push([mats.lantern as MeshStandardMaterial, 0.35, 3.4], [mats.billboard as MeshStandardMaterial, 0.12, 0.95], [mats.blade as MeshStandardMaterial, 0.55, 2.1], [mats.sign as MeshStandardMaterial, 0.05, 1.15]);
     (mats.billboard as MeshStandardMaterial).emissiveMap = (mats.billboard as MeshStandardMaterial).map;
     for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = weather(std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9), k === 'dirt' ? { scale: 1.6, bump: 0.9, blotch: 0.3 } : { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28, pool: 1 });
     for (const s of ['glass', 'office', 'resid', 'brick', 'plaster', 'metal'] as const) mats[`facade_${s}`] = facade(facadeTexture(s), s === 'glass' ? 'tower' : s === 'metal' ? 'none' : 'flat');

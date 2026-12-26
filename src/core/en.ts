@@ -119,4 +119,11 @@ export const EN: Record<string, string> = {
   '{0}第 {1} 个冲线': '{0} finishes {1}', '擦身而过，氮气 +12%': 'Near miss, nitro +12%', '第一名': 'Winner', '第 {0} 名': '{0} place', '新纪录': 'New record',
   '你拿下了八人榜第 {0} 名，“{1}”车漆归你了': 'You take No. {0} on The Eight and the {1} paint', '。': '. ', '圈 {0} / {1}': 'Lap {0} / {1}', '剩 {0} 公里': '{0} km left', '离开赛道了': 'Off course',
   '按 R 回到赛道': 'Press R to return to the track', '方向反了': 'Wrong way', '掉头': 'Turn around',
+  // ── 快艇、码头、巡逻艇 ──
+  '巡逻艇来了': 'Police boat inbound', '河上也有警察，靠岸换车或者甩开它': 'There are cops on the river too. Land and switch cars, or outrun them',
+  '一艘{0}{1}': 'a {0} {1}', '船沉了，先游上岸': 'The boat sank. Swim ashore', '搁浅了，倒车退回水里，或者按 R': 'You ran aground. Back off into the water, or press R',
+  '河面': 'On the river', '开走这艘快艇': 'Take this speedboat', '上船': 'Get in the boat', '船着火了': 'The boat is on fire', '按 F 跳船，{0} 秒后会爆炸': 'Press F to jump. It blows in {0} seconds',
+  '激流 22': 'Rapid 22', '快艇': 'speedboat', '两台船外机，贴着水面飞。河上没有红绿灯，也没有路障。': 'Twin outboards, skimming the water. No lights and no roadblocks out here.',
+  '巡逻艇': 'Patrol boat', '警用巡逻艇': 'police boat',
+  '北码头': 'North Pier', '滨江码头': 'Riverside Marina', '老城码头': 'Old Town Pier', '河东码头': 'Eastside Pier', '麦田码头': 'Harvest Pier',
 };

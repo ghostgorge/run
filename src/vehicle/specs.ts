@@ -1,4 +1,4 @@
-export type VehicleId = 'sport' | 'sedan' | 'suv' | 'bike' | 'pickup' | 'hyper' | 'muscle' | 'hatch' | 'coupe';
+export type VehicleId = 'sport' | 'sedan' | 'suv' | 'bike' | 'pickup' | 'hyper' | 'muscle' | 'hatch' | 'coupe' | 'boat';
 /** 车身外形：除了玩家能开的，还有车流和警车专用的 */
 export type ShapeId = VehicleId | 'wagon' | 'van' | 'truck' | 'armor';
 /** 轮毂样式 */
@@ -47,6 +47,8 @@ export interface VehicleSpec {
   slide: number;
   gears: number;
   bike?: boolean;
+  /** 船：在水上走，原点在静止时的水面 */
+  boat?: boolean;
   /** 轮毂样式，不填用车型默认的 */
   rim?: RimId;
   rimColor?: number;

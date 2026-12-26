@@ -91,7 +91,7 @@ export class Wrecks {
     if (!damage.dead && damage.hp <= 0 && !this.burning(car.body)) {
       this.ride(g.ride);
       if (g.pursuit.wanted.stars) g.sky.beat('burning');
-      if (!g.street.on) { g.ui.alert(t('车着火了'), t('按 F 下车跑开，{0} 秒后会爆炸', FUSE)); g.audio.ignite(); }
+      if (!g.street.on) { g.ui.alert(car.hull ? t('船着火了') : t('车着火了'), car.hull ? t('按 F 跳船，{0} 秒后会爆炸', FUSE) : t('按 F 下车跑开，{0} 秒后会爆炸', FUSE)); g.audio.ignite(); }
     }
     for (const r of g.rides.left) if (!r.car.damage.dead && r.car.damage.hp <= 0) this.ride(r);
     for (let i = this.fires.length - 1; i >= 0; i--) {

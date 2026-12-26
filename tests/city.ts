@@ -10,6 +10,7 @@ import { Traffic } from '../src/traffic/Traffic';
 import { specOf, type VehicleId } from '../src/vehicle/specs';
 import { type DriveInput, VehiclePhysics } from '../src/vehicle/VehiclePhysics';
 import { buildBuildings } from '../src/world/buildings';
+import { buildDocks } from '../src/world/docks';
 import { makeFields } from '../src/world/fields';
 import { lanePose } from '../src/world/lanes';
 import { RoadNetwork } from '../src/world/network';
@@ -24,6 +25,7 @@ export async function buildCity() {
   const batch = new Batcher();
   const roads = buildRoadMeshes(net, terrain, batch);
   const b = buildBuildings(net, terrain, batch);
+  const docks = buildDocks(terrain, batch, b.feet);
   const mat = new MeshBasicMaterial();
   const mats = new Proxy({}, { get: () => mat }) as Record<string, MeshBasicMaterial>;
   const props = buildProps(net, terrain, b.feet, makeFields(net, terrain), batch, mats);
@@ -31,8 +33,8 @@ export async function buildCity() {
   physics.addTerrain(terrain);
   physics.addSoup(roads.asphalt, 'asphalt');
   physics.addSoup(roads.dirt, 'dirt');
-  physics.addBoxes([...roads.boxes, ...b.boxes, ...props.boxes]);
-  physics.addCylinders([...b.cyls, ...props.trees]);
+  physics.addBoxes([...roads.boxes, ...b.boxes, ...props.boxes, ...docks.boxes]);
+  physics.addCylinders([...b.cyls, ...props.trees, ...docks.cyls]);
   const parked = new ParkedCars(physics, props.parked);
   physics.world.step();
   const graph = new LaneGraph(net);

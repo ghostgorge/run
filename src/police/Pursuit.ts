@@ -11,9 +11,11 @@ import type { VariantId } from '../vehicle/variants';
 import { type Clip, type Cue, caption } from '../voice/script';
 import type { CarBox } from '../foot/Walker';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
+import { riverX } from '../world/layout';
 import type { RoadNetwork } from '../world/network';
 import { Blockade } from './Blockade';
 import { findSpot, planBlock } from './layout';
+import { afloat, PoliceBoat, RIVER_END } from './PoliceBoat';
 import { clear, PoliceUnit, type Scene } from './PoliceUnit';
 import type { Officer } from './Officer';
 import { type BlockKind, RESPONSE } from './response';
@@ -33,8 +35,8 @@ export interface PursuitEvents {
   busted(stats: Wanted['stats']): void;
   /** 玩家轮胎被扎破 */
   popped(n: number): void;
-  unitHit(u: PoliceUnit, strength: number): void;
-  unitWrecked(u: PoliceUnit): void;
+  unitHit(u: PoliceUnit | PoliceBoat, strength: number): void;
+  unitWrecked(u: PoliceUnit | PoliceBoat): void;
   block(kind: BlockKind): void;
   /** 玩家闯过关卡 */
   ranBlock?(): void;
@@ -43,6 +45,8 @@ export interface PursuitEvents {
   ran?(o: Officer, speed: number, car: CarBox): void;
   /** 直升机上的狙击手开枪 */
   snipe?(from: Vector3, dir: Vector3): void;
+  /** 巡逻艇出动 */
+  marine?(): void;
   /** 直升机的通话 */
   sky?(text: string, cue: Cue): void;
 }
@@ -58,6 +62,8 @@ const GRAB = 1.9;
 export class Pursuit {
   readonly wanted = new Wanted();
   readonly units: PoliceUnit[] = [];
+  /** 河上的巡逻艇 */
+  readonly boats: PoliceBoat[] = [];
   readonly blocks: Blockade[] = [];
   readonly trail = new Trail();
   readonly rand: Rng;
@@ -94,6 +100,8 @@ export class Pursuit {
   private watch = 0;
   private road = '';
   private busted = false;
+  private adrift = 0;
+  private boatTimer = 0;
   private readonly at = new Vector3();
 
   constructor(
@@ -119,9 +127,13 @@ export class Pursuit {
   }
 
   private say(c: Clip) { this.on.radio(caption(c), c); }
+  /** 警车和巡逻艇 */
+  get fleet(): (PoliceUnit | PoliceBoat)[] { return this.boats.length ? [...this.units, ...this.boats] : this.units; }
+  /** 有没有警车、巡逻艇正看着玩家 */
+  get eyes() { return this.units.some((u) => u.sees) || this.boats.some((u) => u.sees); }
   /** 是否有警察看着玩家（巡逻车也算） */
   private witnessed(p: Suspect) {
-    if (this.air.sees || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return true;
+    if (this.air.sees || this.eyes || this.squad.officers.some((o) => o.view)) return true;
     return this.traffic.cars.some((c) => c.variant === 'patrol' && c.mode === 'drive' && this.patrolSees(c, p, 85));
   }
   private patrolSees(c: TrafficCar, p: Suspect, range: number) {
@@ -146,7 +158,7 @@ export class Pursuit {
   swapped(p: Suspect) {
     this.scene.player = p;
     this.at.copy(p.pos);
-    if (!this.wanted.stars || this.air.view || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return;
+    if (!this.wanted.stars || this.air.view || this.eyes || this.squad.officers.some((o) => o.view)) return;
     this.known = false;
     this.notice = 0;
   }
@@ -177,6 +189,8 @@ export class Pursuit {
   reset() {
     this.wanted.clear();
     while (this.units.length) this.units.pop()!.dispose();
+    while (this.boats.length) this.boats.pop()!.dispose();
+    this.adrift = this.boatTimer = 0;
     for (const b of this.blocks) b.dispose();
     this.blocks.length = 0;
     this.trail.clear();
@@ -189,6 +203,7 @@ export class Pursuit {
   }
   private dismiss() {
     for (const u of this.units) if (u.role !== 'dead' && u.role !== 'empty') { u.role = 'leave'; u.siren = false; u.driver.follow(null); }
+    for (const u of this.boats) if (u.role !== 'dead') { u.role = 'leave'; u.siren = false; }
     this.arrest = this.notice = 0;
     this.armed = false;
     this.known = true;
@@ -213,6 +228,7 @@ export class Pursuit {
     s.resp = RESPONSE[this.wanted.stars];
     if (--this.slow <= 0) { this.slow = 6; this.sense(player); }
     for (const u of this.units) u.drive(s);
+    for (const u of this.boats) u.drive(s);
     this.squad.step(cars);
     this.air.step(STEP_DT, player, this.wanted, this.road);
     if (!player.onFoot) for (const b of this.blocks) {
@@ -225,7 +241,7 @@ export class Pursuit {
     const dt = 6 * STEP_DT;
     const { wanted, scene } = this;
     // 位置突变（复位、传送）时，上一刻的目击作废
-    if (this.at.distanceTo(p.pos) > 60) { this.air.sees = this.air.view = false; for (const u of this.units) u.sees = false; }
+    if (this.at.distanceTo(p.pos) > 60) { this.air.sees = this.air.view = false; for (const u of this.fleet) u.sees = false; }
     this.at.copy(p.pos);
     this.gunTimer -= dt;
     this.squad.sense(this.units, p, { lethal: wanted.stars >= 3 || this.armed, sight: Math.min(75, scene.resp.sight * 0.6), exposure: p.exposure ?? 1, known: this.known });
@@ -241,6 +257,7 @@ export class Pursuit {
     }
     // 离得近的排前面
     this.units.filter((u) => u.role === 'chase').sort((a, b) => a.dist - b.dist).forEach((u, i) => { u.rank = i; });
+    this.boats.filter((u) => u.role === 'chase').sort((a, b) => a.dist - b.dist).forEach((u, i) => { u.rank = i; });
     const o: Obstacle[] = (scene.obstacles = []);
     const near = (q: Vector3) => Math.abs(q.x - p.pos.x) < 260 && Math.abs(q.z - p.pos.z) < 260;
     for (const c of this.parked) if (near(c.pos)) o.push({ x: c.pos.x, y: c.pos.y, z: c.pos.z, r: 1.1 });
@@ -256,7 +273,7 @@ export class Pursuit {
   /** 有没有人看见并认出玩家 */
   private recognize(p: Suspect, dt: number) {
     const { wanted, squad } = this;
-    const near = this.units.reduce((d, u) => (u.sees ? Math.min(d, u.dist) : d), Infinity);
+    const near = this.fleet.reduce((d, u) => (u.sees ? Math.min(d, u.dist) : d), Infinity);
     const spotted = squad.seen;
     if (spotted || this.air.sees) this.known = true;
     const aware = squad.officers.reduce((a, o) => (o.dead ? a : Math.max(a, o.aware)), 0);
@@ -285,6 +302,8 @@ export class Pursuit {
     if (!this.wanted.stars || this.busted) { this.arrest = this.grabs = 0; return; }
     if (p.onFoot) {
       this.grabs = this.squad.officers.filter((o) => o.grabbing).length;
+      // 泡在水里，被巡逻艇靠上来
+      if (p.swimming && this.boats.some((u) => u.active && u.dist < 6.5)) this.grabs = Math.max(1, this.grabs);
       this.arrest = clamp01(this.arrest + (this.grabs ? (dt / GRAB) * (this.grabs > 1 ? 1.4 : 1) : -dt / 1.1));
       if (this.arrest >= 1) { this.busted = true; this.on.busted({ ...this.wanted.stats }); }
       return;
@@ -293,7 +312,7 @@ export class Pursuit {
     const v = p.vel.length();
     // 停下来，或者没踩油门、被警车贴着慢慢挪，都算被控制住
     const held = v < 2.2 || (v < 7 && p.throttle < 0.1);
-    const close = this.units.filter((u) => u.active && u.dist < 8.5 && u.car.vel.distanceTo(p.vel) < 6).length;
+    const close = this.fleet.filter((u) => u.active && u.dist < 8.5 && u.car.vel.distanceTo(p.vel) < 6).length;
     if (held && close) this.arrest += (dt / ARREST) * (close > 2 ? 1.4 : close > 1 ? 1.15 : 0.8);
     else this.arrest -= dt / (v > 5 ? 0.6 : 1.6);
     this.arrest = clamp01(this.arrest);
@@ -319,7 +338,7 @@ export class Pursuit {
   }
 
   post(player: Suspect) {
-    for (const u of [...this.units]) {
+    for (const u of [...this.fleet]) {
       const alive = u.role !== 'dead';
       const hit = u.post();
       if (!alive) continue;
@@ -368,6 +387,7 @@ export class Pursuit {
         this.blocks.splice(this.blocks.indexOf(b), 1);
       }
     }
+    this.marine(dt, player);
     if (!wanted.stars || this.busted) return;
     const resp = RESPONSE[wanted.stars];
     if ((this.spawnTimer -= dt) <= 0) this.spawnTimer = this.dispatch(player, wanted.stars) ? resp.interval * (this.units.length < 2 ? 0.5 : 1) : 0.4;
@@ -378,6 +398,42 @@ export class Pursuit {
       this.radioTimer = 13 + this.rand() * 7;
       if (wanted.state === 'chase' && this.seen && this.known && !this.air.sees && player.vel.length() > (player.onFoot ? 3 : 6)) { const dir = heading(player.vel.x, player.vel.z); this.on.radio(this.road ? t('指挥中心：{0}沿{1}向{2}逃窜。', this.suspect, t(this.road), t(dir)) : t('指挥中心：{0}向{1}逃窜。', this.suspect, t(dir)), { road: this.road, dir }); }
     }
+  }
+  /** 河上：玩家下了水一会儿，巡逻艇就会赶来 */
+  private marine(dt: number, p: Suspect) {
+    const { wanted } = this;
+    const wet = afloat(p.pos);
+    this.adrift = wet ? this.adrift + dt : Math.max(0, this.adrift - dt * 0.7);
+    for (const u of [...this.boats]) {
+      const d = u.car.pos.distanceTo(p.pos);
+      const shown = this.visible(u.car.pos);
+      const idle = (u.role === 'dead' && u.car.pos.y < -3.5) || (u.role === 'leave' && d > 90) || (u.role === 'chase' && (d > 260 || (!wet && this.adrift <= 0 && d > 90)));
+      u.far = idle && !shown ? u.far + dt : 0;
+      if (u.far > 2 || d > 420) { this.boats.splice(this.boats.indexOf(u), 1); u.dispose(); }
+    }
+    const want = wanted.stars && !this.busted ? RESPONSE[wanted.stars].boats : 0;
+    if (!want || (this.boatTimer -= dt) > 0 || this.adrift < (p.onFoot ? 11 : 5) || !wet) return;
+    if (this.boats.filter((u) => u.role === 'chase').length >= want) return;
+    this.boatTimer = this.sail(p) ? 10 : 0.8;
+  }
+  private sail(p: Suspect) {
+    const v = p.vel.length();
+    const way = Math.sign(p.vel.z) || 1;
+    // 玩家开得快：多半从前面迎上来
+    const dir = v > 8 && this.rand() < 0.75 ? way : this.rand() < 0.5 ? 1 : -1;
+    for (const k of [dir, -dir]) {
+      const z = p.pos.z + k * (185 + this.rand() * 60);
+      if (Math.abs(z) > RIVER_END - 30) continue;
+      _d.set(riverX(z), 1, z);
+      if (this.visible(_d) && _d.distanceTo(p.pos) < 230) continue;
+      if (this.boats.some((u) => u.car.pos.distanceToSquared(_d) < 400)) continue;
+      const slope = (riverX(z + 2) - riverX(z - 2)) / 4;
+      const u = new PoliceBoat(this.physics, this.ids++, { x: _d.x, z, yaw: Math.atan2(-k * slope, -k) }, k === way && v > 8 ? 14 : 24);
+      this.boats.push(u);
+      if (this.boats.length === 1) this.on.marine?.();
+      return true;
+    }
+    return false;
   }
   private drop(u: PoliceUnit) {
     this.squad.orphan(u);
@@ -462,15 +518,14 @@ export class Pursuit {
   }
   /** 换了颜色：只要没被当场看见，警察就认不出来 */
   repainted(p: Suspect) { this.swapped(p); return !this.known; }
-  get watched() { return this.air.view || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view); }
+  get watched() { return this.air.view || this.eyes || this.squad.officers.some((o) => o.view); }
   /** 警车挨了一枪 */
-  shot(u: PoliceUnit, damage: number, p: Suspect) {
+  shot(u: PoliceUnit | PoliceBoat, damage: number, p: Suspect) {
     const was = u.role;
     if (was === 'dead') return;
     u.hp -= damage;
     if (u.hp > 0) return;
-    u.role = 'dead';
-    u.siren = u.sees = false;
+    if (u instanceof PoliceBoat) u.kill(); else { u.role = 'dead'; u.siren = u.sees = false; }
     this.on.unitWrecked(u);
     if (this.wanted.stars && was !== 'empty') { this.wanted.stats.wrecked++; this.crime('wreckPolice', p); }
   }

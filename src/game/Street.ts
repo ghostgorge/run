@@ -16,7 +16,7 @@ import type { CarBox, Walker } from '../foot/Walker';
 import { waterAt } from '../foot/water';
 import { Tracers } from '../fx/Tracers';
 import { type Officer, RANKS } from '../police/Officer';
-import type { PoliceUnit } from '../police/PoliceUnit';
+import { PoliceUnit } from '../police/PoliceUnit';
 import { type TrafficCar, yawOf } from '../traffic/Traffic';
 import { VARIANTS } from '../vehicle/variants';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
@@ -149,7 +149,7 @@ export class Street {
       if (d < 1.55 && score < top) { top = score; best = make(); }
     };
     if (g.car.up.y > 0.3 && this.sunk(g.car) < 0.5 && !g.car.damage.dead) { const box = boxOf(g.car); look(box, () => ({ kind: 'own', box })); }
-    for (const ride of g.rides.left) if (ride.car.up.y > 0.3 && this.sunk(ride.car) < 0.5 && !ride.car.damage.dead) { const box = boxOf(ride.car); look(box, () => ({ kind: 'left', box, ride })); }
+    for (const ride of [...g.rides.left, ...(g.harbor?.boats ?? [])]) if (ride.car.up.y > 0.3 && this.sunk(ride.car) < 0.5 && !ride.car.damage.dead) { const box = boxOf(ride.car); look(box, () => ({ kind: 'left', box, ride })); }
     for (const c of g.parked.cars) if (!c.dents?.burnt && (c.hp ?? 100) > 0) { const box = parkedBox(c); look(box, () => ({ kind: 'parked', box, c })); }
     for (const c of g.traffic.cars) if (c.variant !== 'patrol' && !c.dents?.burnt && (c.hp ?? 100) > 0) { const box = trafficBox(c); look(box, () => ({ kind: 'traffic', box, c })); }
     for (const u of g.pursuit.units) if (g.pursuit.stealable(u) && u.car.up.y > 0.5) { const box = boxOf(u.car); look(box, () => ({ kind: 'police', box, u })); }
@@ -161,7 +161,12 @@ export class Street {
     const { g, player } = this;
     if (t.kind !== 'own') {
       let ride: Ride;
-      if (t.kind === 'left') ride = g.rides.take(t.ride);
+      if (t.kind === 'left') {
+        // 码头上的船是别人的
+        const moored = g.harbor?.boats.includes(t.ride);
+        ride = moored ? g.harbor.take(t.ride) : g.rides.take(t.ride);
+        if (moored) g.pursuit.crime('theft', player);
+      }
       else if (t.kind === 'police') {
         const { u } = t;
         const color = VARIANTS[u.variant].colors[0];
@@ -203,9 +208,10 @@ export class Street {
     this.crowd.panic(p.x, p.z, 25);
   }
   /** 车边能站人的位置 */
-  private exitSpot(car: VehiclePhysics, sides: readonly number[]) {
+  private exitSpot(car: VehiclePhysics, sides: readonly number[]): { x: number; y: number; z: number; wet?: boolean } | null {
     const { physics } = this.g;
     const { pos, left, fwd, spec } = car;
+    if (spec.boat) return this.ashore(car);
     const l = _v.set(left.x, 0, left.z);
     if (l.lengthSq() < 0.2) l.set(-fwd.z, 0, fwd.x);
     l.normalize();
@@ -222,6 +228,26 @@ export class Street {
     }
     return null;
   }
+  /** 下船：先找码头或岸，够不着才下水 */
+  private ashore(car: VehiclePhysics) {
+    const { physics } = this.g;
+    const { pos, spec } = car;
+    const f = _v.copy(car.fwd).setY(0).normalize();
+    let wet: { x: number; y: number; z: number; wet?: boolean } | null = null;
+    const w = spec.width / 2; const n = spec.length / 2;
+    const list: [number, number][] = [];
+    for (const out of [0.45, 1, 1.6]) for (const b of [-0.6, 0.8, -2, 2.2]) for (const s of [1, -1]) list.push([s * (w + out), b]);
+    list.push([0, n + 0.4], [0, n + 1.2], [0, n + 2], [0, -n - 1.2]);
+    for (const [a, b] of list) {
+      const x = pos.x + f.z * a + f.x * b; const z = pos.z - f.x * a + f.z * b;
+      if (physics.between(pos.x, pos.y + 1.7, pos.z, x, pos.y + 1.7, z, GROUPS.walk, car.body) !== null) continue;
+      const y = physics.groundY(x, pos.y + 2.1, z);
+      if (y === null) continue;
+      const level = waterAt(x, z);
+      if (level === null || y > level - 0.5) { if (y < pos.y + 1.9) return { x, y, z }; } else if (!wet || Math.abs(a) < w + 0.8) wet ??= { x, y: Math.max(y, level - 1.3), z, wet: true };
+    }
+    return wet;
+  }
   private getOut() {
     const { g, player } = this;
     const { car } = g;
@@ -235,6 +261,7 @@ export class Street {
     g.audio.door();
     if (v > 5) {
       // 跳车：翻滚着地，越快越疼
+      if (p.wet) { g.audio.splash(); g.fx.splash(player.pos, v * 0.5); return; }
       player.walker.knock(car.vel.x * 0.8 + (p.x - car.pos.x), 1.6, car.vel.z * 0.8 + (p.z - car.pos.z), 1 + Math.min(1, v * 0.03));
       player.hurt(Math.min(70, (v - 4) * 2.1), null);
     }
@@ -342,8 +369,8 @@ export class Street {
     if (h.kind === 'world') { g.fx.chips(h.at, h.normal); return 'none'; }
     g.fx.sparks(h.at, _v.set(0, 0, 0), 1.5);
     const id = h.body!.handle;
-    const u = g.pursuit.units.find((q) => q.car.body.handle === id);
-    const car = u?.car ?? (g.car.body.handle === id ? g.car : g.rides.left.find((r) => r.car.body.handle === id)?.car);
+    const u = g.pursuit.fleet.find((q) => q.car.body.handle === id);
+    const car = u?.car ?? (g.car.body.handle === id ? g.car : [...g.rides.left, ...(g.harbor?.boats ?? [])].find((r) => r.car.body.handle === id)?.car);
     if (car) this.tire(car, h.at, 1);
     const glass = h.at.y - h.body!.translation().y > 0.95;
     if (glass) g.fx.glass(h.at, _v.set(0, 0, 0), 6);
@@ -352,7 +379,7 @@ export class Street {
       const was = u.role;
       g.pursuit.shot(u, damage * 0.16, player);
       // 打爆发动机的警车会起火
-      if (u.hp <= 0 && was !== 'dead' && !u.car.damage.dead) g.wrecks.unit(u, true);
+      if (u.hp <= 0 && was !== 'dead' && u instanceof PoliceUnit && !u.car.damage.dead) g.wrecks.unit(u, true);
       return 'hit';
     }
     if (car) { car.damage.shot(damage * 0.22, glass); return 'none'; }
@@ -442,6 +469,8 @@ export class Street {
     const close = (p: Vector3, r: number) => Math.abs(p.x - at.x) < r && Math.abs(p.z - at.z) < r;
     out.push(boxOf(g.car));
     for (const r of g.rides.left) if (close(r.car.pos, 90)) out.push(boxOf(r.car));
+    for (const r of g.harbor?.boats ?? []) if (close(r.car.pos, 40)) out.push(boxOf(r.car));
+    for (const u of g.pursuit.boats) if (close(u.car.pos, 90)) out.push(boxOf(u.car));
     for (const u of g.pursuit.units) if (close(u.car.pos, 110)) out.push(boxOf(u.car));
     for (const c of g.traffic.cars) if (close(c.nowPos, 90)) out.push(trafficBox(c));
     for (const c of g.parked.cars) if (close(c.pos, 70)) out.push(parkedBox(c));
@@ -602,7 +631,7 @@ export class Street {
     if (this.boarding || player.dead || w.down > 0 || (player.aiming && !pursuit.grabs)) { ui.prompt(null); return; }
     if (pursuit.grabs) { ui.prompt('E', t('推开警察')); return; }
     const near = this.reach();
-    if (near) { ui.prompt('F', near.kind === 'own' || near.kind === 'left' ? t('上车') : near.kind === 'police' ? t('开走{0}', t(VARIANTS[near.u.variant].name)) : near.kind === 'traffic' ? t('抢这辆{0}', t(near.c.spec.kind)) : t('偷这辆{0}', t(near.c.spec.kind))); return; }
+    if (near) { ui.prompt('F', near.kind === 'left' && g.harbor?.boats.includes(near.ride) ? t('开走这艘快艇') : near.kind === 'own' || near.kind === 'left' ? (near.kind === 'left' ? near.ride.car : g.car).hull ? t('上船') : t('上车') : near.kind === 'police' ? t('开走{0}', t(VARIANTS[near.u.variant].name)) : near.kind === 'traffic' ? t('抢这辆{0}', t(near.c.spec.kind)) : t('偷这辆{0}', t(near.c.spec.kind))); return; }
     if (player.cover) { ui.prompt('Q', t('离开掩体')); return; }
     if (stars && w.crouch < 0.5 && player.hideouts(w.pos.x, w.pos.z)) { ui.prompt('C', t('蹲进树丛躲起来')); return; }
     if (stars && pursuit.wanted.state === 'chase' && !w.swimming) {

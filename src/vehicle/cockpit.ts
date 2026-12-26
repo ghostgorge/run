@@ -565,7 +565,7 @@ function finish(b: Bodywork, t: Trim) {
   return g;
 }
 interface Baked { body: BufferGeometry; wheel: BufferGeometry; glass: BufferGeometry; material: MeshStandardMaterial }
-export { cabinMaterial, colors as trimColors, Dials, finish, lit, pane2, TRIMS };
+export { cabinMaterial, colors as trimColors, Dials, finish, lit, pane2, steeringWheel, TRIMS };
 const baked = new Map<string, Baked>();
 
 /** 一面镜子的镜面 */
