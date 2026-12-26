@@ -210,6 +210,8 @@ export class Figure {
     this.dress(this.grip);
     if (on) this.detail(true);
   }
+  /** 第一人称时，别的镜头（直播画面）要看到完整的人 */
+  whole(on: boolean) { if (this.fp && this.ghost) { this.near.visible = !on; this.ghost.material = on ? cloth : GHOST; } }
   /** 按离镜头的距离换精细或粗略的身体 */
   detail(near: boolean) { this.near.visible = near; this.far.visible = !near; }
   get weapon() { return this.held; }

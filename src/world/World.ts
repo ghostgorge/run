@@ -1,6 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, MeshStandardMaterial, type Texture, type Vector3,
 } from 'three';
+import { type Canopy, canopyIndex } from '../air/AirUnit';
 import { Batcher, type BoxCollider, type CylCollider } from '../core/geo';
 import { buildBuildings } from './buildings';
 import { makeFields } from './fields';
@@ -27,6 +28,8 @@ export class World {
   props: Prop[] = [];
   parked: ParkedSpot[] = [];
   bushes: { x: number; z: number; r: number }[] = [];
+  /** 某处附近的树冠 */
+  canopies: (x: number, z: number) => readonly Canopy[] = () => [];
   /** 地表总图，小地图直接复用 */
   groundCanvas!: HTMLCanvasElement;
   feet!: ReturnType<typeof buildBuildings>['feet'];
@@ -62,6 +65,7 @@ export class World {
     this.props = p.props;
     this.parked = p.parked;
     this.bushes = p.bushes;
+    this.canopies = canopyIndex(p.crowns);
     progress(0.76, '整理场景');
     await pause();
     this.group.add(this.terrainMesh(mats.ground));

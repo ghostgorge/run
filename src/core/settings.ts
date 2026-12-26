@@ -7,9 +7,12 @@ export interface Settings {
   invertY: boolean;
   shake: boolean;
   fps: boolean;
+  /** 新闻直播小窗、播音员语音 */
+  live: boolean;
+  voice: boolean;
 }
 const KEY = 'run.settings.v1';
-const DEFAULTS: Settings = { quality: 'medium', autoScale: true, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false };
+const DEFAULTS: Settings = { quality: 'medium', autoScale: true, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true };
 
 export const settings: Settings = { ...DEFAULTS };
 try {

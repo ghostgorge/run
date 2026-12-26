@@ -190,6 +190,49 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .wanted .eye.hot span { background: var(--red); }
 .hud.dim .gun, .hud.dim .cross, .hud.dim .prompt, .hud.dim .eye, .hud.dim .wedge { display: none; }
 
+/* 新闻直播 */
+.live { position: absolute; left: 28px; top: 28px; width: var(--w); --w: 344px; --h: 194px; }
+.live header { display: flex; align-items: center; height: 32px; background: var(--ink); color: #fff; padding-left: 11px; gap: 9px; }
+.live header b { font: 400 21px/1 var(--title); }
+.live header em { font-style: normal; font-size: 13.5px; font-weight: 600; background: var(--red); padding: 1px 8px 2px; }
+.live .clock { font: 500 18px/1 var(--num); font-variant-numeric: tabular-nums; color: var(--dim); }
+.live .swap { margin-left: auto; display: flex; align-items: center; gap: 6px; padding-right: 8px; font-size: 13.5px; color: var(--dim); }
+.live .swap kbd { padding: 3px 6px; min-width: 20px; font-size: 13px; }
+.live .screen { height: var(--h); }
+.live .lower { background: var(--paper); color: var(--ink); padding: 7px 12px 8px; overflow: hidden; }
+.live .lower b { display: block; font: 400 23px/1.2 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live .lower span { font-size: 13px; color: #4b5559; }
+.live .lower.new b { animation: wipe .38s cubic-bezier(.2,.7,.2,1); }
+@keyframes wipe { 0% { clip-path: inset(0 100% 0 0); transform: translateX(-10px); } 100% { clip-path: inset(0 0 0 0); } }
+.live .crawl { background: var(--red); color: #fff; overflow: hidden; height: 25px; }
+.live .crawl p { margin: 0; display: flex; width: max-content; font-size: 13.5px; line-height: 25px; animation: crawl 62s linear infinite; }
+.live .crawl span { padding: 0 24px; white-space: nowrap; }
+@keyframes crawl { 100% { transform: translateX(-50%); } }
+.hud.airing .keys { left: auto; right: 28px; top: 118px; }
+.hud.airing .fps { top: auto; bottom: 200px; }
+.live.full { inset: 0; width: auto; display: grid; grid-template-rows: auto 1fr auto auto; pointer-events: none; }
+.live.full header { justify-self: start; height: 46px; margin: 28px 0 0 28px; padding: 0 12px 0 17px; gap: 13px; }
+.live.full header b { font-size: 30px; }
+.live.full header em { font-size: 17px; padding: 2px 11px 3px; }
+.live.full .clock { font-size: 24px; color: #fff; }
+.live.full .swap { margin-left: 8px; padding: 0; }
+.live.full .screen { height: auto; }
+.live.full .lower { margin: 0 372px 26px 304px; padding: 14px 24px 15px; border-left: 12px solid var(--red); min-width: 0; }
+.live.full .lower b { font-size: clamp(30px, 3.5vw, 50px); }
+.live.full .lower span { font-size: 17px; }
+.live.full .crawl { height: 38px; }
+.live.full .crawl p { font-size: 18px; line-height: 38px; }
+.live.full .crawl span { padding: 0 34px; }
+.hud.onair .radar { bottom: 62px; }
+.hud.onair .dash, .hud.onair .gun { bottom: 62px; }
+.hud.onair .street { display: none; }
+.hud.onair .prompt { bottom: 260px; }
+.hud.onair .arrest { bottom: 236px; }
+.hud.onair .radio { bottom: 190px; }
+.hud.onair .keys { display: none; }
+@media (max-width: 1000px) { .live.full .lower { margin: 0 14px 220px; } }
+@media (max-height: 640px) { .live:not(.full) .crawl { display: none; } }
+
 /* 暂停与地图 */
 .sheet { position: absolute; inset: 0; background: rgba(13,16,18,.78); display: grid; place-items: center; padding: 24px; overflow: auto; }
 .pause { display: grid; grid-template-columns: 210px minmax(290px, 350px) minmax(230px, 270px) minmax(230px, 280px); background: var(--ink); max-width: 100%; }
@@ -262,4 +305,4 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
   .wanted .row span { width: 30px; height: 30px; }
   .radio { bottom: 190px; max-width: 86vw; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .radar.hot, .wanted.search .on, .wanted.pop .row { animation: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } .radar.hot, .wanted.search .on, .wanted.pop .row, .live .crawl p, .live .lower.new b { animation: none; } }

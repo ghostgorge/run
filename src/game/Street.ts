@@ -9,6 +9,7 @@ import { type Civilian, Crowd } from '../foot/Crowd';
 import { gunMesh, MUZZLE } from '../foot/guns';
 import { PLAYER, POLICE } from '../foot/outfits';
 import { People } from '../foot/People';
+import type { Figure } from '../foot/figure';
 import { type FootInput, Player, REST_INPUT } from '../foot/Player';
 import type { CarBox, Walker } from '../foot/Walker';
 import { waterAt } from '../foot/water';
@@ -50,6 +51,8 @@ export class Street {
   hot = false;
   boxes: CarBox[] = [];
   private readonly people: People;
+  /** 玩家的身体模型 */
+  figure: Figure | null = null;
   private readonly tracers = new Tracers();
   private readonly flashes: { w: Walker; reach: number; t: number }[] = [];
   private readonly guns = new Map<WeaponId, ReturnType<typeof gunMesh>[]>();
@@ -182,6 +185,7 @@ export class Street {
     g.rig.snap(g.car);
     g.blendFrom(0.55);
     g.pursuit.swapped(g.car);
+    if (t.kind !== 'own' && g.sky) { g.pursuit.suspect = g.describe(); g.sky.beat('swap'); }
   }
   /** 把司机拉下来 */
   private evict(car: VehiclePhysics) {
@@ -221,6 +225,7 @@ export class Street {
     const yaw = Math.atan2(car.fwd.x, car.fwd.z);
     player.place(p.x, p.y, p.z, v > 5 ? Math.atan2(car.vel.x, car.vel.z) : yaw);
     this.arrive(g.rig.heading, 0.45);
+    g.sky?.beat('foot');
     g.audio.door();
     if (v > 5) {
       // 跳车：翻滚着地，越快越疼
@@ -296,6 +301,8 @@ export class Street {
     for (let i = 0; i < w.pellets; i++) {
       const d = scatter(dir, spread, Math.random, new Vector3());
       const h = trace(g.physics, from, d, w.range, this.targets(), { person: player.walker });
+      const sky = g.sky?.strike(from, d, Math.min(w.range, h.distance), w.damage) ?? null;
+      if (sky !== null) { struck = struck === 'down' ? struck : 'hit'; if (i < 4) this.tracers.add(from, _v.copy(from).addScaledVector(d, sky)); continue; }
       const fade = 1 - clamp01((h.distance / w.range - 0.35) / 0.65) * 0.6;
       const r = this.resolve(h, w.damage * fade, d);
       if (r !== 'none' && struck !== 'down') struck = r;
@@ -308,6 +315,7 @@ export class Street {
     this.cam.bump(w.recoil * 6);
     g.input.rumble(0.3 + w.recoil * 10, 0.4, 70);
     g.pursuit.fired(player, w.loud);
+    g.sky?.beat('shots');
     this.crowd.panic(player.pos.x, player.pos.z, 48);
   }
   /** 玩家的子弹打中了什么 */
@@ -317,7 +325,7 @@ export class Street {
     if (h.kind === 'person') {
       g.fx.puff(h.at, 0.5);
       const o = g.pursuit.squad.officers.find((q) => q.body === h.person);
-      if (o) return g.pursuit.wound(o, damage * (h.head ? 2.7 : 1), dir, player) ? 'down' : 'hit';
+      if (o) { const fell = g.pursuit.wound(o, damage * (h.head ? 2.7 : 1), dir, player); if (fell) g.sky?.beat('downed'); return fell ? 'down' : 'hit'; }
       const c = this.crowd.list.find((q) => q.walker === h.person);
       if (c && c.walker.down <= 0) { this.crowd.drop(c, dir); g.pursuit.crime('runOver', player, 0.8); return 'hit'; }
       return 'none';
@@ -370,6 +378,34 @@ export class Street {
         if (_v.copy(from).addScaledVector(d, t).distanceTo(_f.copy(player.pos).setY(player.pos.y + 1.2)) < 1.6) { this.whiz = 0.12; g.audio.whiz(); }
       }
     }
+  }
+
+  /** 直升机上的狙击手开枪 */
+  snipe(from: Vector3, dir: Vector3) {
+    const { g, player } = this;
+    const h = trace(g.physics, from, dir, 160, this.on ? [player.walker] : [], {});
+    this.tracers.add(from, h.at, false);
+    g.glows.add(from.x, from.y, from.z, 1.2, 2.2, 1.35, 0.5);
+    g.audio.shot(WEAPONS.shotgun.sound, 0.5, 0);
+    if (h.kind === 'person') { player.hurt(h.head ? 46 : 32, from); g.fx.puff(h.at, 0.5); } else if (h.kind === 'world') { g.fx.chips(h.at, h.normal); if (this.on && h.at.distanceTo(player.pos) < 3) g.audio.whiz(); } else if (h.kind === 'body') {
+      g.fx.sparks(h.at, _v.set(0, 0, 0), 2);
+      if (!this.on && h.body!.handle === g.car.body.handle) {
+        g.audio.impact('metal', 1);
+        g.rig.bump(0.25);
+        // 打轮胎；打不中轮胎就可能伤到人
+        if (Math.random() < 0.55 && this.nearest(g.car, h.at)) g.ui.alert('爆胎', '狙击手打穿了轮胎，按 R 之前先甩开他们');
+        else if (Math.random() < 0.5) player.hurt(16, from);
+      }
+    }
+  }
+  /** 打爆离弹着点最近的轮胎 */
+  private nearest(car: VehiclePhysics, at: Vector3) {
+    let best = -1;
+    let d = 2.2;
+    car.wheels.forEach((w, i) => { const q = _v.copy(w.hard).applyQuaternion(car.rot).add(car.pos).distanceTo(at); if (!w.flat && q < d) { d = q; best = i; } });
+    if (best < 0 || !car.puncture(best)) return false;
+    this.g.audio.pop();
+    return true;
   }
 
   // ───────── 物理步 ─────────
@@ -475,15 +511,16 @@ export class Street {
     if (this.on) {
       const s = player.pose(this.input, g.pursuit.isBusted);
       if (this.boarding) s.reach = 1;
-      const { first } = this.cam;
+      const watched = !!g.sky?.full;
+      const first = this.cam.first && !watched;
       // 第一人称：枪始终在手里，按镜头摆放
       s.eye = first ? _eye.copy(g.rig.camera.position) : null;
       s.sight = this.cam.aimK;
       s.blocked = this.cam.blocked;
       if (first) { g.rig.camera.getWorldDirection(_f); s.aimYaw = Math.atan2(_f.x, _f.z); s.aimPitch = Math.asin(clamp(_f.y, -1, 1)); }
       const armed = player.raise > 0.02 || player.arsenal.reloading > 0 || (first && !this.boarding && !player.swimming && !player.grabbed);
-      people.draw(player.walker, PLAYER, armed ? player.arsenal.weapon.shape : null, s, alpha, dt, !this.cam.hidden || player.dead, first);
-    }
+      this.figure = people.draw(player.walker, PLAYER, armed ? player.arsenal.weapon.shape : null, s, alpha, dt, !this.cam.hidden || player.dead || watched, first);
+    } else this.figure = null;
     for (const o of g.pursuit.squad.officers) {
       const list = POLICE[o.rank];
       people.draw(o.body, list[o.id % list.length], o.armed || o.dead ? WEAPONS[RANKS[o.rank].weapon].shape : null, o.pose(), alpha, dt, see(o.pos) && o.pos.distanceTo(g.rig.camera.position) < 150);

@@ -101,6 +101,9 @@ export interface Intel {
   blocks: { x: number; z: number; yaw: number; half: number; spikes: boolean }[];
   /** 搜索圈 */
   search: { x: number; z: number; r: number } | null;
+  /** 警用直升机与它的探照灯、新闻直升机 */
+  air?: { x: number; z: number; yaw: number; alert: boolean; spot: { x: number; z: number; r: number } | null } | null;
+  press?: { x: number; z: number } | null;
   /** 0..1 之间循环，用于闪烁 */
   beat: number;
 }
@@ -174,6 +177,35 @@ function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: num
     g.strokeStyle = '#fff';
     g.stroke();
   });
+  if (i.air?.spot) {
+    const [x, y] = to(i.air.spot.x, i.air.spot.z);
+    g.beginPath();
+    g.arc(x, y, Math.max(size * 0.8, i.air.spot.r * scale), 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,246,214,.75)';
+    g.fill();
+  }
+  if (i.press) { const [x, y] = to(i.press.x, i.press.z); drawChopper(g, x, y, 0, size * 0.72, '#f5f4ef', i.beat); }
+  if (i.air) { const [x, y] = to(i.air.x, i.air.z); drawChopper(g, x, y, turn - i.air.yaw + Math.PI, size * 0.95, i.air.alert ? (i.beat < 0.5 ? RED : BLUE) : BLUE, i.beat); }
+}
+
+/** 直升机：机身加两片桨叶，桨叶随 beat 转 */
+function drawChopper(g: CanvasRenderingContext2D, x: number, y: number, turn: number, size: number, color: string, beat: number) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  const s = size;
+  for (const [w, c] of [[s * 0.62, '#14181b'], [s * 0.34, color]] as const) {
+    g.lineWidth = w;
+    g.lineCap = 'round';
+    g.strokeStyle = c;
+    g.beginPath(); g.moveTo(0, s * 1.15); g.lineTo(0, -s * 0.2); g.moveTo(-s * 0.32, s * 1.15); g.lineTo(s * 0.32, s * 1.15); g.stroke();
+    g.beginPath(); g.ellipse(0, -s * 0.3, s * 0.3, s * 0.52, 0, 0, Math.PI * 2); g.stroke(); g.fillStyle = color; g.fill();
+  }
+  g.rotate(beat * Math.PI);
+  g.lineWidth = s * 0.2;
+  g.strokeStyle = '#ffffff';
+  g.beginPath(); g.moveTo(-s, -s); g.lineTo(s, s); g.moveTo(s, -s); g.lineTo(-s, s); g.stroke();
+  g.restore();
 }
 
 export class MiniMap {

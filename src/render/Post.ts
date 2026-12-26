@@ -1,5 +1,5 @@
 import {
-  type Camera, Color, DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, Scene,
+  type Camera, DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, Scene,
   ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { SUN_DIR } from '../world/sun';
@@ -21,7 +21,9 @@ const pass = (uniforms: Record<string, { value: unknown }>, fragmentShader: stri
 
 export interface PostOptions { ao: boolean; rays: boolean; samples: number }
 /** 每帧的画面参数 */
-export interface Look { speed: number; hurt: number; time: number }
+export interface Look { speed: number; hurt: number; time: number; spot?: Spot | null }
+/** 探照灯：从 from 照向 to，r 为光斑半径，k 为亮度 */
+export interface Spot { from: Vector3; to: Vector3; r: number; k: number }
 
 const LEVELS = 5;
 export class Post {
@@ -147,9 +149,9 @@ export class Post {
       }`);
     this.mMix = pass({
       tMap: { value: this.target.texture }, tAo: { value: this.aoB.texture }, tBloom: { value: this.up[0].texture }, tRay: { value: this.ray.texture }, tDepth, uCam: cam, uPx: { value: new Vector2() },
-      uOn: { value: new Vector2() }, uSpeed: { value: 0 }, uHurt: { value: 0 }, uTime: { value: 0 }, uTint: { value: new Color(1, 1, 1) },
+      uOn: { value: new Vector2() }, uSpeed: { value: 0 }, uHurt: { value: 0 }, uTime: { value: 0 }, uEye: { value: new Matrix4() }, uLamp: { value: new Vector4() }, uAxis: { value: new Vector4() },
     }, /* glsl */ `
-      uniform sampler2D tMap, tAo, tBloom, tRay; uniform vec2 uPx, uOn; uniform float uSpeed, uHurt, uTime; varying vec2 vUv;
+      uniform sampler2D tMap, tAo, tBloom, tRay; uniform vec2 uPx, uOn; uniform float uSpeed, uHurt, uTime; varying vec2 vUv; uniform mat4 uEye; uniform vec4 uLamp, uAxis;
       ${DEPTH}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
@@ -166,6 +168,17 @@ export class Post {
           vec3 s = col; float w = 1.0;
           for (int i = 1; i <= 6; i++) { vec2 q = vUv - c * k * (float(i) - j) / 6.0; s += texture2D(tMap, q).rgb; w += 1.0; }
           col = mix(col, s / w, smoothstep(0.0, 0.01, k));
+        }
+        if (uLamp.w > 0.0) {
+          // 探照灯：用深度还原位置，落在光锥里的地方提亮
+          float z = viewZ(vUv);
+          if (z < 900.0) {
+            vec3 q = (uEye * vec4(viewPos(vUv, z), 1.0)).xyz - uLamp.xyz;
+            float d = length(q);
+            float e = acos(clamp(dot(q / d, uAxis.xyz), -1.0, 1.0)) / uAxis.w;
+            float k = smoothstep(1.0, 0.82, e) * (0.8 + 0.2 * smoothstep(0.75, 0.88, e)) * uLamp.w;
+            col += col * vec3(1.0, 0.98, 0.9) * k * mix(1.15, 0.45, smoothstep(0.25, 1.3, dot(col, vec3(0.3, 0.59, 0.11)))) + vec3(0.035, 0.035, 0.032) * k;
+          }
         }
         if (uOn.x > 0.5) {
           float ao = texture2D(tAo, vUv).r;
@@ -267,6 +280,13 @@ export class Post {
     u.uSpeed.value = look.speed;
     u.uHurt.value = look.hurt;
     u.uTime.value = look.time % 97;
+    const s = look.spot;
+    if (s) {
+      const d = s.from.distanceTo(s.to);
+      u.uEye.value.copy(cam.matrixWorld);
+      u.uLamp.value.set(s.from.x, s.from.y, s.from.z, s.k);
+      u.uAxis.value.set((s.to.x - s.from.x) / d, (s.to.y - s.from.y) / d, (s.to.z - s.from.z) / d, Math.atan(s.r / d));
+    } else u.uLamp.value.w = 0;
     this.blit(r, this.mMix, null);
     r.shadowMap.autoUpdate = shadows;
   }

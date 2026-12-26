@@ -14,6 +14,9 @@ export class GameAudio {
   private horn!: GainNode;
   private lastCrash = 0;
   private sirens: { osc: OscillatorNode; gain: GainNode; pan: StereoPannerNode }[] = [];
+  private rotors: { whup: GainNode; low: BiquadFilterNode; out: GainNode; pan: StereoPannerNode; lfo: OscillatorNode; whine: GainNode }[] = [];
+  /** 播音员说话时把别的声音压低一点 */
+  duck = 1;
   private spec: VehicleSpec | null = null;
 
   /** 必须在用户操作后调用 */
@@ -69,7 +72,58 @@ export class GameAudio {
       osc.start();
       this.sirens.push({ osc, gain, pan });
     }
+    // 直升机：噪声按桨叶频率一下一下地鼓，外加涡轮的尖啸
+    for (let i = 0; i < 2; i++) {
+      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const low = c.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.9;
+      const whup = c.createGain(); whup.gain.value = 0.45;
+      const lfo = c.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 15 + i * 1.3;
+      const depth = c.createGain(); depth.gain.value = 0.42;
+      const soft = c.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 70;
+      lfo.connect(soft).connect(depth).connect(whup.gain);
+      const thud = c.createOscillator(); thud.type = 'triangle'; thud.frequency.value = 46 + i * 5;
+      const thudG = c.createGain(); thudG.gain.value = 0.5;
+      const out = c.createGain(); out.gain.value = 0;
+      const pan = c.createStereoPanner();
+      const hiss = c.createBiquadFilter(); hiss.type = 'bandpass'; hiss.frequency.value = 2900; hiss.Q.value = 7;
+      const whine = c.createGain(); whine.gain.value = 0;
+      src.connect(low).connect(whup).connect(out);
+      thud.connect(thudG).connect(whup);
+      src.connect(hiss).connect(whine).connect(out);
+      out.connect(pan).connect(this.master);
+      src.start(0, Math.random()); lfo.start(); thud.start();
+      this.rotors.push({ whup, low, out, pan, lfo, whine });
+    }
     if (this.spec) this.setVehicle(this.spec);
+  }
+  /** 头顶的直升机，最多两架 */
+  rotor(list: { distance: number; pan: number; doppler: number }[], inside: boolean) {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    this.rotors.forEach((r, i) => {
+      const q = list[i];
+      const near = q ? 1 / (1 + (q.distance / 62) ** 1.8) : 0;
+      r.out.gain.setTargetAtTime(near * (inside ? 0.62 : 1.05), t, 0.1);
+      if (!q) return;
+      r.low.frequency.setTargetAtTime((inside ? 190 : 260) + near * (inside ? 260 : 760), t, 0.1);
+      r.whine.gain.setTargetAtTime(near * near * (inside ? 0.05 : 0.2), t, 0.1);
+      r.lfo.frequency.setTargetAtTime((15 + i * 1.3) * q.doppler, t, 0.05);
+      r.pan.pan.setTargetAtTime(clamp(q.pan, -0.8, 0.8), t, 0.08);
+    });
+  }
+  /** 新闻片头的三声短音 */
+  jingle() {
+    const c = this.ctx;
+    if (!c) return;
+    [523, 659, 784].forEach((f, i) => {
+      for (const [type, k, amp] of [['triangle', 1, 0.13], ['sine', 2, 0.05]] as const) {
+        const o = c.createOscillator(); o.type = type; o.frequency.value = f * k;
+        const g = c.createGain(); const t = c.currentTime + i * 0.12;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0006, t + (i === 2 ? 0.9 : 0.2));
+        o.connect(g).connect(this.master); o.start(t); o.stop(t + 1);
+      }
+    });
   }
 
   /** 最近的几辆警车：distance 米，pan 左右 -1..1，doppler 频率倍率 */
@@ -140,7 +194,7 @@ export class GameAudio {
     const t = c.currentTime;
     const set = (p: AudioParam, v: number, tc = 0.03) => p.setTargetAtTime(v, t, tc);
     const run = s.engine === false ? 0 : 1;
-    set(this.master.gain, s.active ? settings.volume * 0.85 : 0, 0.08);
+    set(this.master.gain, s.active ? settings.volume * 0.85 * this.duck : 0, 0.08);
     const e = this.engine;
     if (e && this.spec) {
       const q = this.spec.sound;

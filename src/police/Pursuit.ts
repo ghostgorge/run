@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { AirUnit } from '../air/AirUnit';
 import type { Obstacle } from '../ai/Driver';
 import type { LaneGraph, Spot } from '../ai/LaneGraph';
 import { clamp, clamp01, makeRng, pick, type Rng } from '../core/math';
@@ -32,9 +33,15 @@ export interface PursuitEvents {
   unitHit(u: PoliceUnit, strength: number): void;
   unitWrecked(u: PoliceUnit): void;
   block(kind: BlockKind): void;
+  /** 玩家闯过关卡 */
+  ranBlock?(): void;
   /** 下车的警察开枪、被车撞倒 */
   shoot?(o: Officer, from: Vector3, dir: Vector3): void;
   ran?(o: Officer, speed: number, car: CarBox): void;
+  /** 直升机上的狙击手开枪 */
+  snipe?(from: Vector3, dir: Vector3): void;
+  /** 直升机的通话 */
+  sky?(text: string): void;
 }
 export const BLOCK_NAME: Record<BlockKind, string> = { check: '检查站', spikes: '地刺', wall: '路障', fortress: '封锁线' };
 const DIRS = ['南', '东南', '东', '东北', '北', '西北', '西', '西南'];
@@ -56,6 +63,8 @@ export class Pursuit {
   seen = false;
   /** 玩家的车怎么称呼，用于电台 */
   suspect = '一辆车';
+  /** 警用直升机 */
+  readonly air: AirUnit;
   /** 下车作战的警察 */
   readonly squad: Squad;
   /** 警察认不认得玩家现在的样子：没人看见时换了车、下了车，就认不出来 */
@@ -87,6 +96,7 @@ export class Pursuit {
     this.rand = makeRng(seed);
     this.scene = { physics, graph, player: null as unknown as Suspect, wanted: this.wanted, trail: this.trail, resp: RESPONSE[0], spots: [], lane: null, obstacles: [], rand: this.rand };
     this.squad = new Squad(physics, this.wanted, this.rand, { shoot: (o, a, d) => on.shoot?.(o, a, d), ran: (o, v, c) => on.ran?.(o, v, c) });
+    this.air = new AirUnit(physics, this.rand, { say: (t) => (on.sky ?? on.radio)(t), fire: (a, d) => on.snipe?.(a, d) });
     const w = this.wanted;
     w.onStars = (now, before) => {
       if (now > before) {
@@ -103,7 +113,7 @@ export class Pursuit {
 
   /** 是否有警察看着玩家（巡逻车也算） */
   private witnessed(p: Suspect) {
-    if (this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return true;
+    if (this.air.sees || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return true;
     return this.traffic.cars.some((c) => c.variant === 'patrol' && c.mode === 'drive' && this.patrolSees(c, p, 85));
   }
   private patrolSees(c: TrafficCar, p: Suspect, range: number) {
@@ -128,7 +138,7 @@ export class Pursuit {
   swapped(p: Suspect) {
     this.scene.player = p;
     this.at.copy(p.pos);
-    if (!this.wanted.stars || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return;
+    if (!this.wanted.stars || this.air.view || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return;
     this.known = false;
     this.notice = 0;
   }
@@ -156,6 +166,7 @@ export class Pursuit {
     this.blocks.length = 0;
     this.trail.clear();
     this.squad.reset();
+    this.air.reset();
     this.arrest = this.notice = this.grabs = this.gunTimer = 0;
     this.busted = this.armed = false;
     this.known = true;
@@ -188,6 +199,7 @@ export class Pursuit {
     if (--this.slow <= 0) { this.slow = 6; this.sense(player); }
     for (const u of this.units) u.drive(s);
     this.squad.step(cars);
+    this.air.step(STEP_DT, player, this.wanted, this.road);
     if (!player.onFoot) for (const b of this.blocks) {
       const n = b.puncture(player as VehiclePhysics);
       if (n) this.on.popped(n);
@@ -198,10 +210,11 @@ export class Pursuit {
     const dt = 6 * STEP_DT;
     const { wanted, scene } = this;
     // 位置突变（复位、传送）时，上一刻的目击作废
-    if (this.at.distanceTo(p.pos) > 60) for (const u of this.units) u.sees = false;
+    if (this.at.distanceTo(p.pos) > 60) { this.air.sees = this.air.view = false; for (const u of this.units) u.sees = false; }
     this.at.copy(p.pos);
     this.gunTimer -= dt;
     this.squad.sense(this.units, p, { lethal: wanted.stars >= 3 || this.armed, sight: Math.min(75, scene.resp.sight * 0.6), exposure: p.exposure ?? 1, known: this.known });
+    this.air.sense(p, this.known, wanted, dt);
     this.seen = this.recognize(p, dt);
     wanted.update(dt, this.seen, p.pos, p.vel.length());
     if (wanted.state === 'chase') {
@@ -230,9 +243,9 @@ export class Pursuit {
     const { wanted, squad } = this;
     const near = this.units.reduce((d, u) => (u.sees ? Math.min(d, u.dist) : d), Infinity);
     const spotted = squad.seen;
-    if (spotted) this.known = true;
+    if (spotted || this.air.sees) this.known = true;
     const aware = squad.officers.reduce((a, o) => (o.dead ? a : Math.max(a, o.aware)), 0);
-    if (this.known && (spotted || (near < Infinity && (!p.onFoot || wanted.state === 'chase')))) { this.notice = 1; return true; }
+    if (this.known && (spotted || this.air.sees || (near < Infinity && (!p.onFoot || wanted.state === 'chase')))) { this.notice = 1; return true; }
     if (near < Infinity) {
       // 坐在车里的警察：认得的人很快看出来，不认得的要多打量几眼；开得太快、举着枪都会惹眼
       const close = Math.max(0, 1 - near / 70);
@@ -281,7 +294,7 @@ export class Pursuit {
     if (!b.warned && d < 240) { b.warned = true; this.on.block(b.plan.kind); }
     if (!b.passed && along > 7 && along < 60 && Math.abs(across) < 45) {
       b.passed = true;
-      if (b.plan.kind !== 'spikes' && Math.abs(across) < b.plan.road.spec.width / 2 + 7) this.crime('runBlock', p);
+      if (b.plan.kind !== 'spikes' && Math.abs(across) < b.plan.road.spec.width / 2 + 7) { this.crime('runBlock', p); this.on.ranBlock?.(); }
     }
     if (b.passed) for (const u of b.units) {
       if (u.role !== 'hold') continue;
@@ -348,7 +361,7 @@ export class Pursuit {
     }
     if ((this.radioTimer -= dt) <= 0) {
       this.radioTimer = 13 + this.rand() * 7;
-      if (wanted.state === 'chase' && this.seen && this.known && player.vel.length() > (player.onFoot ? 3 : 6)) this.on.radio(`指挥中心：${this.suspect}${this.road ? `沿${this.road}` : ''}向${heading(player.vel.x, player.vel.z)}逃窜。`);
+      if (wanted.state === 'chase' && this.seen && this.known && !this.air.sees && player.vel.length() > (player.onFoot ? 3 : 6)) this.on.radio(`指挥中心：${this.suspect}${this.road ? `沿${this.road}` : ''}向${heading(player.vel.x, player.vel.z)}逃窜。`);
     }
   }
   private drop(u: PoliceUnit) {

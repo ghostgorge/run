@@ -37,7 +37,7 @@ export async function buildCity() {
   physics.world.step();
   const graph = new LaneGraph(net);
   graph.settle((x, y, z) => physics.groundY(x, y, z));
-  return { net, physics, parked, graph, bushes: props.bushes, boxes: props.boxes };
+  return { net, physics, parked, graph, bushes: props.bushes, crowns: props.crowns, boxes: props.boxes };
 }
 export type City = Awaited<ReturnType<typeof buildCity>>;
 

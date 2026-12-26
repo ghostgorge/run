@@ -2,17 +2,17 @@ import { clamp } from './math';
 
 /** 当前场景：决定同一个键、手柄按钮做什么 */
 export type InputScene = 'menu' | 'car' | 'foot';
-export type Action = 'door' | 'jump' | 'crouch' | 'cover' | 'shove' | 'horn' | 'nextGun' | 'prevGun' | 'star0' | 'star1' | 'star2' | 'star3' | 'star4' | 'star5' | 'view' | 'reset' | 'map' | 'pause' | 'confirm' | 'left' | 'right' | 'up' | 'down' | 'lights';
+export type Action = 'door' | 'jump' | 'crouch' | 'cover' | 'shove' | 'horn' | 'nextGun' | 'prevGun' | 'star0' | 'star1' | 'star2' | 'star3' | 'star4' | 'star5' | 'view' | 'reset' | 'map' | 'pause' | 'confirm' | 'left' | 'right' | 'up' | 'down' | 'lights' | 'live';
 
 const KEYS: Record<string, Action> = {
-  KeyF: 'door', Space: 'jump', KeyC: 'crouch', KeyQ: 'cover', KeyE: 'shove', KeyH: 'horn', KeyV: 'view', KeyR: 'reset', KeyM: 'map', Escape: 'pause', KeyP: 'pause', Enter: 'confirm', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyL: 'lights',
+  KeyF: 'door', Space: 'jump', KeyC: 'crouch', KeyQ: 'cover', KeyE: 'shove', KeyH: 'horn', KeyV: 'view', KeyR: 'reset', KeyM: 'map', Escape: 'pause', KeyP: 'pause', Enter: 'confirm', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyL: 'lights', KeyN: 'live',
   Digit0: 'star0', Digit1: 'star1', Digit2: 'star2', Digit3: 'star3', Digit4: 'star4', Digit5: 'star5',
 };
 /** 标准手柄布局，各场景不同 */
 const PAD: Record<InputScene, [number, Action][]> = {
   menu: [[3, 'view'], [8, 'map'], [9, 'pause'], [0, 'confirm'], [14, 'left'], [15, 'right'], [12, 'up'], [13, 'down']],
-  car: [[3, 'door'], [1, 'view'], [2, 'reset'], [8, 'map'], [9, 'pause'], [11, 'lights'], [10, 'horn']],
-  foot: [[3, 'door'], [0, 'jump'], [1, 'crouch'], [2, 'reset'], [4, 'cover'], [5, 'nextGun'], [11, 'view'], [8, 'map'], [9, 'pause'], [15, 'nextGun'], [14, 'prevGun'], [12, 'shove']],
+  car: [[3, 'door'], [1, 'view'], [2, 'reset'], [8, 'map'], [9, 'pause'], [11, 'lights'], [10, 'horn'], [13, 'live']],
+  foot: [[3, 'door'], [0, 'jump'], [1, 'crouch'], [2, 'reset'], [4, 'cover'], [5, 'nextGun'], [11, 'view'], [8, 'map'], [9, 'pause'], [15, 'nextGun'], [14, 'prevGun'], [12, 'shove'], [13, 'live']],
 };
 
 export class Input {

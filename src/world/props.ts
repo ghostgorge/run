@@ -8,6 +8,7 @@ import { type RoadNetwork, rightOf } from './network';
 import type { Terrain } from './terrain';
 import type { Footprints } from './footprints';
 import type { Field } from './fields';
+import type { Canopy } from '../air/AirUnit';
 import { type TreeType, treeGeometry, tuftOf } from './foliage';
 import { isPark, PARK, PARK_LAKE } from './textures';
 
@@ -110,10 +111,14 @@ export function propGeometry(type: PropType): BufferGeometry {
 // ───────────────────────── 树 ─────────────────────────
 
 export interface ParkedSpot { x: number; y: number; z: number; yaw: number }
+/** 树冠的半径、底部高度、厚度 */
+const CROWN = { broad: [2.75, 2.8, 4], poplar: [1.15, 2, 7], pine: [1.9, 1.7, 5] } as const;
 export interface PropsOut {
   group: Group;
   props: Prop[];
   trees: CylCollider[];
+  /** 树冠，用来判断能不能挡住空中的视线 */
+  crowns: Canopy[];
   /** 能蹲进去藏身的灌木 */
   bushes: { x: number; z: number; r: number }[];
   boxes: BoxCollider[];
@@ -529,6 +534,7 @@ export function buildProps(
 
   return {
     group, props, trees, boxes, parked, bushes: treeList.filter((q) => q.type === 'bush').map((q) => ({ x: q.x, z: q.z, r: 1.15 * q.s })),
+    crowns: treeList.filter((q) => q.type !== 'bush').map((q) => { const [r, y, h] = CROWN[q.type as keyof typeof CROWN]; return { x: q.x, z: q.z, r: r * q.s, y: q.y + y * q.s, h: h * q.s }; }),
     update(cam, time, dt) {
       for (const c of treeChunks) {
         const d = Math.hypot(cam.x - c.x, cam.z - c.z) - c.r;

@@ -92,19 +92,19 @@ export class Fleet {
   /** 提前建好警车模型，避免第一次出警时卡顿 */
   warm(ids: VariantId[]) { for (const id of ids) this.set(id); }
 
-  private readonly second = new Frustum();
-  private two = false;
+  private readonly extra = [new Frustum(), new Frustum()];
+  private more = 0;
   /** also：后视镜或直播画面的视野，里面的车也要画 */
-  begin(camera: Vector3, viewProj: Matrix4, dt: number, also: Matrix4 | null = null) {
-    this.two = !!also;
-    if (also) this.second.setFromProjectionMatrix(also);
+  begin(camera: Vector3, viewProj: Matrix4, dt: number, also: readonly Matrix4[] = []) {
+    this.more = Math.min(also.length, this.extra.length);
+    for (let i = 0; i < this.more; i++) this.extra[i].setFromProjectionMatrix(also[i]);
     this.camera.copy(camera);
     this.frustum.setFromProjectionMatrix(viewProj);
     this.time += dt;
     this.nBeacon = 0;
     for (const s of this.sets.values()) s.n = s.w = 0;
   }
-  visible(pos: Vector3, r = 6) { this.sphere.set(pos, r); return this.frustum.intersectsSphere(this.sphere) || (this.two && this.second.intersectsSphere(this.sphere)); }
+  visible(pos: Vector3, r = 6) { this.sphere.set(pos, r); return this.frustum.intersectsSphere(this.sphere) || (this.more > 0 && this.extra[0].intersectsSphere(this.sphere)) || (this.more > 1 && this.extra[1].intersectsSphere(this.sphere)); }
 
   add(it: FleetItem) {
     const d = it.pos.distanceTo(this.camera);

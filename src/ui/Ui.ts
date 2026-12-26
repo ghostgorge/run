@@ -38,12 +38,12 @@ export type Pursued = 'clean' | 'chase' | 'search';
 
 type Help = [string[], string][];
 const KEY_HELP: Help = [
-  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['L'], '车灯'],
+  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯'],
 ];
 const FOOT_HELP: Help = [
   [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '推开'], [['V'], '换肩、拉远'],
 ];
-const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，Y 下车，B 视角，X 回到路上。';
+const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，Y 下车，B 视角，X 回到路上，方向键下切换直播。';
 const PAD_FOOT = '步行：LT 瞄准，RT 开火，按下左摇杆冲刺，A 跳，B 蹲，X 换弹，Y 上车，LB 掩体，RB 换枪，方向键上推开。';
 const kbd = (k: string) => h('kbd', {}, k);
 const pct = (v: number) => `${((v + WORLD_HALF) / (WORLD_HALF * 2)) * 100}%`;
@@ -80,6 +80,13 @@ export class Ui {
     prompt: h('div', { class: 'prompt', role: 'status', hidden: true }), eye: h('div', { class: 'eye', hidden: true }), eyeText: h('span'), eyeBar: h('i'),
     footKeys: h('div', { class: 'keys off' }), arrestText: h('b'),
   };
+  // 新闻直播
+  private readonly tv = {
+    box: h('section', { class: 'live', hidden: true, 'aria-label': '澜江新闻直播' }), time: h('span', { class: 'clock' }), key: h('span', { class: 'swap' }),
+    head: h('b'), sub: h('span'), lower: h('div', { class: 'lower', role: 'status' }), crawl: h('div', { class: 'crawl' }), run: h('p'),
+  };
+  /** 直播小窗画面在屏幕上的位置 */
+  liveBox = { x: 0, y: 0, w: 0, h: 0 };
   private over!: HTMLElement;
   private readonly overBody = h('dl');
   private readonly overTitle = h('h2');
@@ -211,7 +218,12 @@ export class Ui {
       d.radar,
       d.street, d.wanted, d.radio, d.alert, d.arrest, d.banner,
       d.dash, d.gun, d.cross, d.mark, d.prompt, d.keys, d.footKeys, d.fps);
-    this.hud.prepend(d.pain, d.wedge);
+    const { tv } = this;
+    tv.lower.append(tv.head, tv.sub);
+    tv.crawl.append(tv.run);
+    tv.box.append(h('header', {}, h('b', {}, '澜江新闻'), h('em', {}, '直播'), tv.time, tv.key), h('div', { class: 'screen' }), tv.lower, tv.crawl);
+    this.hud.prepend(d.pain, d.wedge, tv.box);
+    this.layout();
     show(d.fps, settings.fps);
   }
   drive(kmh: number, gear: string, rpm: number) {
@@ -233,18 +245,55 @@ export class Ui {
       this.streetTimer = window.setTimeout(() => d.street.classList.remove('on'), 3200);
     }
   }
+  // ───────── 新闻直播 ─────────
+  /** 按窗口大小定好小窗位置；画面由画布绘制，这里只有边框和字幕 */
+  layout() {
+    const w = Math.round(Math.max(200, Math.min(352, innerWidth * 0.26)));
+    this.liveBox = { x: 28, y: 28 + 32, w, h: Math.round((w * 9) / 16) };
+    this.tv.box.style.setProperty('--w', `${w}px`);
+    this.tv.box.style.setProperty('--h', `${this.liveBox.h}px`);
+  }
+  live(mode: 'pip' | 'full' | null) {
+    const { tv } = this;
+    show(tv.box, !!mode);
+    tv.box.classList.toggle('full', mode === 'full');
+    this.hud?.classList.toggle('airing', !!mode);
+    this.hud?.classList.toggle('onair', mode === 'full');
+    tv.key.replaceChildren(kbd('N'), mode === 'full' ? '关掉' : '全屏');
+  }
+  headline(head: string, sub: string) {
+    const { tv } = this;
+    tv.head.textContent = head;
+    tv.sub.textContent = sub;
+    tv.lower.classList.remove('new');
+    void tv.lower.offsetWidth;
+    tv.lower.classList.add('new');
+  }
+  crawl(items: string[]) {
+    // 内容排两遍，滚到一半正好接上
+    this.tv.run.replaceChildren(...[...items, ...items].map((t) => h('span', {}, t)));
+  }
+  private tick = -1;
+  liveClock(t: number) {
+    const s = Math.floor(t);
+    if (s === this.tick) return;
+    this.tick = s;
+    this.tv.time.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
   // ───────── 警情 ─────────
-  wanted(stars: number, state: Pursued, hidden: number, inside: boolean, known = true) {
+  /** above：只有直升机看得见你 */
+  wanted(stars: number, state: Pursued, hidden: number, inside: boolean, known = true, above = false) {
     const { d } = this;
     d.hide.style.transform = `scaleX(${hidden.toFixed(3)})`;
-    const key = `${stars}|${state}|${inside}|${known}`;
+    const key = `${stars}|${state}|${inside}|${known}|${above}`;
     if (key === this.wantedKey) return;
     this.wantedKey = key;
     show(d.wanted, stars > 0);
     d.wanted.classList.toggle('search', state === 'search');
     d.radar.classList.toggle('hot', state === 'chase' && stars > 0);
     d.stars.forEach((e, i) => e.classList.toggle('on', i < stars));
-    d.state.textContent = state === 'search' ? (!known ? '警察认不出你现在的样子' : inside ? '警察在找你，离开红圈更快脱身' : '已出搜索圈，别被看见') : '警察盯上你了';
+    d.state.textContent = state === 'search' ? (!known ? '警察认不出你现在的样子' : inside ? '警察在找你，离开红圈更快脱身' : '已出搜索圈，别被看见') : above ? '直升机盯着你，躲到桥下或树荫里' : '警察盯上你了';
     show(d.hideBox, state === 'search');
   }
   starPop() { const { wanted } = this.d; wanted.classList.remove('pop'); void wanted.offsetWidth; wanted.classList.add('pop'); }
@@ -400,6 +449,8 @@ export class Ui {
         ...row('s-mouse', '鼠标灵敏度', range('s-mouse', 0.3, 2.5, 0.1, () => settings.mouse, (v) => { settings.mouse = v; })),
         ...row('s-inv', '上下反转', check('s-inv', () => settings.invertY, (v) => { settings.invertY = v; })),
         ...row('s-shake', '镜头震动', check('s-shake', () => settings.shake, (v) => { settings.shake = v; })),
+        ...row('s-live', '新闻直播', check('s-live', () => settings.live, (v) => { settings.live = v; }), '2 星起有新闻直升机跟拍，按 N 放大'),
+        ...row('s-voice', '播音员语音', check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), '系统里要有中文语音'),
         ...row('s-fps', '显示帧率', check('s-fps', () => settings.fps, (v) => { settings.fps = v; show(this.d.fps, v); })))),
       h('div', {}, h('h3', {}, '开车'), keys(KEY_HELP), pad(PAD_HELP)),
       h('div', {}, h('h3', {}, '步行'), keys(FOOT_HELP), pad(PAD_FOOT))));

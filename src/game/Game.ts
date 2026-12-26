@@ -7,7 +7,7 @@ import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { Physics, STEP_DT } from '../core/physics';
 import { settings } from '../core/settings';
 import { Effects } from '../fx/Effects';
-import { Post } from '../render/Post';
+import { Post, type Spot } from '../render/Post';
 import { RearView } from '../render/RearView';
 import { Glows } from '../fx/Glows';
 import { BlockView } from '../police/BlockView';
@@ -33,6 +33,7 @@ import { Fleet } from './Fleet';
 import { colorName } from './names';
 import { ParkedCars } from './ParkedCars';
 import { PARKED, type Ride, Rides } from './Rides';
+import { Sky } from './Sky';
 import { Street } from './Street';
 import type { Suspect } from '../police/suspect';
 
@@ -63,6 +64,9 @@ export class Game {
   private ride!: Ride;
   rides!: Rides;
   street!: Street;
+  sky!: Sky;
+  /** 玩家所在的路名 */
+  place = '野地';
   breakables!: Breakables;
   parked!: ParkedCars;
   traffic!: Traffic;
@@ -168,6 +172,9 @@ export class Game {
     this.police();
     this.street = new Street(this);
     this.scene.add(this.street.group);
+    this.pursuit.air.canopies = this.world.canopies;
+    this.sky = new Sky(this);
+    this.scene.add(this.sky.group);
     this.physics.world.step();
     this.rig = new CameraRig(this.physics);
     this.rear = new RearView();
@@ -216,25 +223,29 @@ export class Game {
           this.ui.starPop();
           this.audio.alert(true);
           this.ui.alert(`${now} 星`, RESPONSE[now].title);
+          this.sky.beat('stars');
         }
       },
-      lost: () => undefined,
-      spotted: () => this.audio.alert(true),
-      escaped: (s) => { this.audio.alert(false); this.ui.banner('甩掉了', Ui.summary(s) + (this.car.flats && !this.street.on ? '。按 R 换轮胎' : '')); },
+      lost: () => this.sky.beat('lost'),
+      spotted: () => { this.audio.alert(true); this.sky.beat('found'); },
+      escaped: (s) => { this.sky.beat('escaped'); this.audio.alert(false); this.ui.banner('甩掉了', Ui.summary(s) + (this.car.flats && !this.street.on ? '。按 R 换轮胎' : '')); },
       busted: () => this.fail(true),
+      snipe: (from, dir) => this.street.snipe(from, dir),
+      sky: (t) => { this.ui.radio(t); this.audio.squelch(); if (t.includes('起飞')) this.sky.beat('air'); },
       shoot: (o, from, dir) => this.street.enemyFire(o, from, dir),
       ran: (o, v, box) => {
         const near = Math.max(0, 1 - o.pos.distanceTo(this.me.pos) / 60);
         this.audio.thud(near * Math.min(1, v / 14));
         if (!this.street.on && Math.hypot(box.x - this.car.pos.x, box.z - this.car.pos.z) < 1) { this.rig.bump(0.2); this.pursuit.crime('hurtPolice', this.car, 1.6); if (v > 13 && this.pursuit.wound(o, v * 4, this.car.fwd, this.car)) this.fx.puff(o.pos, 0.5); }
       },
-      popped: (n) => { this.audio.pop(); this.rig.bump(0.35); this.input.rumble(0.8, 0.6, 260); this.ui.alert('爆胎', n > 1 ? `${n} 个轮胎被地刺扎破，车会跑偏、跑不快` : '一个轮胎被地刺扎破'); },
+      popped: (n) => { this.sky.beat('popped'); this.audio.pop(); this.rig.bump(0.35); this.input.rumble(0.8, 0.6, 260); this.ui.alert('爆胎', n > 1 ? `${n} 个轮胎被地刺扎破，车会跑偏、跑不快` : '一个轮胎被地刺扎破'); },
       unitHit: (u, k) => {
         const near = Math.max(0, 1 - u.car.pos.distanceTo(this.me.pos) / 90);
         if (k > 3 && near > 0) { this.audio.crash(k * near * near); this.fx.sparks(_v.copy(u.car.pos).addScaledVector(u.car.up, 0.5).addScaledVector(u.car.impactDir, -0.9), u.car.vel, k); }
       },
-      unitWrecked: (u) => { this.fx.shards(_v.copy(u.car.pos).setY(u.car.pos.y + 0.8), u.car.vel, [0.1, 0.1, 0.11], 14); },
-      block: (k) => { this.ui.alert(`前方${BLOCK_NAME[k]}`, { check: '从缺口冲过去，或者绕道', spikes: '靠边躲开，压上去会爆胎', wall: '撞开缝隙，或者绕道', fortress: '装甲车封路，最好掉头' }[k]); this.audio.tick(true); },
+      unitWrecked: (u) => { if (u.dist < 120) this.sky.beat('wreck'); this.fx.shards(_v.copy(u.car.pos).setY(u.car.pos.y + 0.8), u.car.vel, [0.1, 0.1, 0.11], 14); },
+      ranBlock: () => this.sky.beat('runBlock'),
+      block: (k) => { this.sky.beat(k); this.ui.alert(`前方${BLOCK_NAME[k]}`, { check: '从缺口冲过去，或者绕道', spikes: '靠边躲开，压上去会爆胎', wall: '撞开缝隙，或者绕道', fortress: '装甲车封路，最好掉头' }[k]); this.audio.tick(true); },
     }, see);
   }
   private bustedTime = 0;
@@ -246,6 +257,7 @@ export class Game {
     this.wantLock = false;
     this.input.unlock();
     this.ui.busted({ ...this.pursuit.wanted.stats }, caught);
+    this.sky.beat(caught ? 'busted' : 'dropped');
     this.audio.alert(false);
   }
   /** 换成另一辆车；原来那辆留在原地 */
@@ -270,7 +282,7 @@ export class Game {
     this.placeAt(this.spawns[this.spawn]);
   }
   /** 电台里怎么称呼玩家 */
-  private describe() {
+  describe() {
     if (this.street.on) return '一名穿红夹克的人';
     const { spec } = this.car;
     return `一辆${this.ride.siren ? '被抢的' : colorName(this.ride.color)}${spec.bike ? '摩托' : spec.kind}`;
@@ -286,6 +298,7 @@ export class Game {
   /** 开始一局：按开局星级出警 */
   private engage() {
     this.ui.hush();
+    this.sky.reset();
     this.car.repair();
     this.pursuit.begin(this.stars, this.car);
   }
@@ -310,6 +323,7 @@ export class Game {
       blocks: this.pursuit.blocks.filter((b) => b.warned || b.age > 1.5).map((b) => ({ x: b.center.x, z: b.center.z, yaw: b.plan.center.yaw, half: (b.plan.to - b.plan.from) / 2, spikes: b.plan.kind === 'spikes' })),
       search: w.state === 'search' ? { x: w.last.x, z: w.last.z, r: w.radius } : null,
       feet: this.street.dots(),
+      ...this.sky.dots(),
       beat: (this.time * 1.6) % 1,
     };
   }
@@ -343,7 +357,7 @@ export class Game {
         if (this.mode === 'drive') this.openMap(); else if (this.mode === 'map') this.resume();
       } else if (this.mode === 'pause' && a === 'confirm') this.resume();
       else if (this.mode === 'drive') {
-        if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(`视角：${this.rig.cycle()}`);
+        if (a === 'live') this.sky.toggle(); else if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(`视角：${this.rig.cycle()}`);
         else if (a === 'reset') this.recover();
         else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? '警笛开' : '警笛关', 900); } } else if (a === 'lights') { this.view.lights = !this.view.lights; this.audio.tick(); }
       }
@@ -407,7 +421,7 @@ export class Game {
   private toGarage() {
     this.wantLock = false;
     this.input.unlock();
-    this.cut(() => { this.mode = 'garage'; this.orbit = this.orbitTilt = 0; this.ui.screen('garage'); this.pursuit.reset(); this.ui.hush(); this.fresh(); this.restock(); });
+    this.cut(() => { this.mode = 'garage'; this.orbit = this.orbitTilt = 0; this.ui.screen('garage'); this.pursuit.reset(); this.sky.reset(); this.ui.hush(); this.fresh(); this.restock(); });
   }
   blendFrom(seconds: number) {
     const c = this.rig.camera;
@@ -420,7 +434,7 @@ export class Game {
   private blendTime = 1;
 
   // ───────── 暂停 / 地图 / 复位 ─────────
-  pause() { this.mode = 'pause'; this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
+  pause() { this.mode = 'pause'; this.sky.voice.stop(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
   openMap() {
     this.mode = 'map';
     this.wantLock = false;
@@ -481,6 +495,7 @@ export class Game {
     this.post?.dispose();
     this.post = settings.quality === 'low' ? null : new Post({ ao: true, rays: true, samples: settings.quality === 'high' ? 4 : 2 });
     this.resize();
+    this.sky.sync();
   }
   private resize() {
     const w = innerWidth;
@@ -488,6 +503,7 @@ export class Game {
     const q = QUALITY[settings.quality];
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.ratio) * this.scale);
     this.renderer.setSize(w, h, false);
+    this.ui.layout();
     if (this.rig) { this.rig.camera.aspect = w / h; this.rig.camera.updateProjectionMatrix(); }
   }
   /** 连续偏慢就降分辨率，富余时再慢慢升回来 */
@@ -535,14 +551,16 @@ export class Game {
       if (n >= 6) this.acc = 0;
     }
     const alpha = clamp(this.acc / STEP_DT, 0, 1);
-    this.view.first = driving && !this.street.on && this.rig.inside;
+    this.view.first = driving && !this.street.on && this.rig.inside && !this.sky.full;
     this.view.update(alpha, live ? dt : 0);
     this.input.scene = !driving ? 'menu' : this.street.on ? 'foot' : 'car';
     // 停在选车画面时，趁空把内饰造好
     if (this.mode === 'garage' && (this.idle += dt) > 1.2) { this.idle = -1e9; if (!this.view.model.cockpit) { const c = this.view.model.enter?.(); if (c) c.group.visible = false; } }
     if (this.mode === 'garage') this.garageCamera(dt);
     else if (this.street.on && (driving || busted)) { this.street.controls(dt, driving); this.street.camera(dt, alpha); this.blendCamera(dt); } else if (driving || busted) this.driveCamera(dt);
-    const cam = this.rig.camera;
+    if (this.mode !== 'garage') this.sky.frame(live ? dt : 0, alpha);
+    if (this.sky.full) this.outside();
+    const cam = this.eye;
     if (live) {
       this.fx.update(dt, driving || busted ? [this.car, ...this.pursuit.units.filter((u) => u.dist < 90).map((u) => u.car)] : [], cam.position);
       this.smoke(dt);
@@ -559,21 +577,37 @@ export class Game {
   }
 
   /** 正在从车里往外看，镜子要有画面 */
-  private get mirrors() { return !!this.post && this.mode === 'drive' && !this.street.on && this.rig.inside; }
+  private get mirrors() { return !!this.post && this.mode === 'drive' && !this.street.on && this.rig.inside && !this.sky.full; }
+  /** 当前画面用的镜头：平时是玩家的，全屏直播时是新闻机的 */
+  get eye(): PerspectiveCamera { return this.sky.full ? this.sky.live.camera : this.rig.camera; }
+  /** 从车外看：露出完整的车和人；返回一个函数恢复原样 */
+  outside() {
+    const m = this.view.model;
+    const cockpit = m.cockpit?.group;
+    const was = [m.cabin.visible, cockpit?.visible] as const;
+    m.cabin.visible = true;
+    if (cockpit) cockpit.visible = false;
+    m.kit?.man.whole(true);
+    this.street.figure?.whole(true);
+    return () => { m.cabin.visible = was[0]; if (cockpit) cockpit.visible = !!was[1]; m.kit?.man.whole(false); this.street.figure?.whole(false); };
+  }
+  private spot: Spot | null = null;
   private paint(cam: PerspectiveCamera) {
     if (this.mirrors) this.rear.draw(this.renderer, this.scene, [this.view.model.root, this.world.grass?.mesh], settings.quality === 'high' ? 2 : 3);
     else if (!this.post) this.rear.off();
-    if (!this.post) { this.renderer.render(this.scene, cam); return; }
-    const fast = this.mode === 'drive' && !this.street.on && settings.shake ? smoothstep(30, 75, this.car.vel.length()) : 0;
-    this.post.render(this.renderer, this.scene, cam, { speed: fast, hurt: this.street.on ? clamp(0.45 - this.street.player.hp / 100, 0, 0.45) * 2 : 0, time: this.time });
+    if (!this.post) { this.renderer.render(this.scene, cam); this.sky.paint(this.renderer); return; }
+    const fast = this.mode === 'drive' && !this.street.on && !this.sky.full && settings.shake ? smoothstep(30, 75, this.car.vel.length()) : 0;
+    this.post.render(this.renderer, this.scene, cam, { speed: fast, hurt: this.street.on ? clamp(0.45 - this.street.player.hp / 100, 0, 0.45) * 2 : 0, time: this.time, spot: this.spot });
+    this.sky.paint(this.renderer);
   }
   /** 停放车、车流、警车、路障：更新并绘制 */
   private others(dt: number, alpha: number, live: boolean) {
-    const cam = this.rig.camera;
+    const cam = this.eye;
     const { fleet, glows, pursuit, traffic } = this;
     glows.begin();
+    this.spot = this.sky.lights(live ? dt : 0, cam);
     if (this.mirrors) this.rear.aim(this.view.pos, this.view.rot, this.view.model.eye.y + 0.08, this.car.spec.bike ? -0.9 : -this.car.spec.length * 0.46);
-    fleet.begin(cam.position, _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), live ? dt : 0, this.mirrors ? this.rear.viewProj : null);
+    fleet.begin(cam.position, _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), live ? dt : 0, [...(this.mirrors ? [this.rear.viewProj] : []), ...(this.sky.inset ? [this.sky.live.viewProj] : [])]);
     if (live) {
       const { pos } = this.me;
       this.parked.update(dt, pos);
@@ -625,7 +659,7 @@ export class Game {
     car.post();
     rides.post();
     traffic.post();
-    if (chase) { pursuit.post(this.me); street.step(driving); }
+    if (chase) { pursuit.post(this.me); street.step(driving); this.sky.step(); }
     if (this.mode === 'garage') return;
     for (const u of pursuit.units) if (u.dist < 110) this.fx.step(u.car);
     this.fx.step(car);
@@ -637,6 +671,7 @@ export class Game {
         this.audio.crash(k);
         this.rig.bump(Math.min(1, k / 9));
         this.input.rumble(k / 10, k / 14, 90 + k * 14);
+        if (k > 8) this.sky.beat(landing ? 'jump' : 'crash');
       }
       if (!landing && car.impact > 0.9 && this.scrape <= 0) {
         this.scrape = 0.05;
@@ -656,6 +691,7 @@ export class Game {
     if (this.sinking === 0 && (p.y < WATER_Y - 0.35 || lake)) {
       this.sinking = STEP_DT;
       this.audio.splash();
+      this.sky.beat('water');
       this.fx.splash(p, car.vel.length());
       this.ui.toast('车掉进水里了');
     } else if (this.sinking > 0) {
@@ -754,6 +790,7 @@ export class Game {
     const walk = this.street.on;
     const inside = this.rig.inside && !walk;
     const own = this.ride.siren && !walk ? [{ distance: 14, pan: 0, doppler: 1, phase: 0.3 }] : [];
+    this.audio.rotor(active ? this.sky.noise(this.eye) : [], inside);
     this.audio.siren(active ? [...own, ...this.sirens()] : [], inside);
     this.audio.update({ rpm: car.rpm, throttle: car.throttle, speed: walk ? 0 : car.vel.length(), slip: walk ? 0 : this.slipLevel, offroad: walk ? 0 : this.offLevel, inside, horn: active && !walk && !this.ride.view.model.beacon && this.input.horn, active: active && this.sinking < 0.3, engine: !walk });
   }
@@ -769,7 +806,8 @@ export class Game {
     ui.drive(car.kmh, gear, car.rpm);
     ui.mini.draw(pos.x, pos.z, walk ? this.street.cam.yaw : Math.atan2(fwd.x, fwd.z), vel.length(), dt, this.intel(), walk);
     const w = this.pursuit.wanted;
-    ui.wanted(w.stars, w.state, w.hidden, w.inside, this.pursuit.known);
+    const { air } = this.pursuit;
+    ui.wanted(w.stars, w.state, w.hidden, w.inside, this.pursuit.known, air.sees && !this.pursuit.units.some((u) => u.sees) && !this.pursuit.squad.seen);
     ui.arrest(this.pursuit.arrest);
     ui.tires(walk ? [false, false, false, false] : car.wheels.map((q) => q.flat));
     this.whereTimer -= dt;
@@ -777,7 +815,7 @@ export class Game {
       this.whereTimer = 0.3;
       const hit = this.world.net.nearest(pos.x, pos.z, 26, pos.y);
       const area = districtAt(pos.x, pos.z);
-      ui.where((dashInfo.place = hit ? hit.road.name : '野地'), area);
+      ui.where((dashInfo.place = this.place = hit ? hit.road.name : '野地'), area);
     }
   }
 }
