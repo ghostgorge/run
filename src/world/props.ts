@@ -1,10 +1,12 @@
 import {
-  type BufferGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, type Material, Matrix4, Mesh, Quaternion, Vector3,
+  type BufferGeometry, Color, Group, type Material, Mesh, Vector3,
 } from 'three';
 import { Batcher, type BoxCollider, type CylCollider, Geo, rgb, type RGB } from '../core/geo';
 import { makeRng, noise2, pick, range, smoothstep } from '../core/math';
 import { INTERCHANGES, MOUNTAIN, riverDistance, riverHalf, riverX, WORLD_HALF } from './layout';
 import { type RoadNetwork, rightOf } from './network';
+import { PropField } from './PropField';
+import { TreeField } from './TreeField';
 import type { Terrain } from './terrain';
 import type { Footprints } from './footprints';
 import type { Field } from './fields';
@@ -14,11 +16,6 @@ import { type Lamp, LAMP_TINT } from './nightmap';
 import { isPark, PARK, PARK_LAKE } from './textures';
 
 const t = (hex: number, k = 1): RGB => { const c = rgb(hex); return [c[0] * k, c[1] * k, c[2] * k]; };
-const _m = new Matrix4();
-const _q = new Quaternion();
-const _p = new Vector3();
-const _s = new Vector3();
-const UP = new Vector3(0, 1, 0);
 
 // ───────────────────────── 可撞飞的道具 ─────────────────────────
 
@@ -37,7 +34,7 @@ export const PROP_DEFS: Record<PropType, PropDef> = {
   crate: { hx: 0.45, hy: 0.45, hz: 0.45, mass: 20, soft: true },
   chevron: { hx: 0.5, hy: 0.7, hz: 0.08, mass: 12, soft: true },
 };
-export interface Prop { type: PropType; x: number; y: number; z: number; yaw: number; mesh?: InstancedMesh; index: number }
+export interface Prop { type: PropType; x: number; y: number; z: number; yaw: number }
 
 export function propGeometry(type: PropType): BufferGeometry {
   const g = new Geo();
@@ -128,9 +125,10 @@ export interface PropsOut {
   /** 固定的灯；前面几盏与 lampOf 里的路灯一一对应 */
   lamps: Lamp[];
   lampOf: Map<Prop, number>;
-  update(camera: Vector3, time: number, dt: number): void;
+  field: PropField;
+  /** reach 细节距离的倍率 */
+  update(camera: Vector3, time: number, dt: number, reach: number): void;
 }
-interface TreeChunk { x: number; z: number; r: number; near: InstancedMesh; far: InstancedMesh }
 
 export function buildProps(
   net: RoadNetwork, terrain: Terrain, feet: Footprints, fields: Field[], batch: Batcher, mats: Record<string, Material>,
@@ -156,7 +154,7 @@ export function buildProps(
     treeList.push({ type, x, y: y - 0.12, z, s, yaw: r() * 6.28, c: new Color(pick(r, TINTS[type])).multiplyScalar(range(r, 0.85, 1.12)) });
     if (solid && type !== 'bush') trees.push({ x, y: y + 2, z, r: 0.28 * s, hh: 2.6 });
   };
-  const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => { const p: Prop = { type, x, y, z, yaw, index: -1 }; props.push(p); return p; };
+  const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => { const p: Prop = { type, x, y, z, yaw }; props.push(p); return p; };
   const lamps: Lamp[] = [];
   const lampOf = new Map<Prop, number>();
 
@@ -429,68 +427,10 @@ export function buildProps(
   }
 
   // ───────── 实例化 ─────────
-  const CH = 180;
-  const chunks = new Map<string, { type: string; items: number[] }>();
-  treeList.forEach((q, i) => {
-    const k = `${q.type}|${Math.floor(q.x / CH)}|${Math.floor(q.z / CH)}`;
-    let c = chunks.get(k);
-    if (!c) chunks.set(k, (c = { type: q.type, items: [] }));
-    c.items.push(i);
-  });
-  const geoms = {} as Record<TreeType, [BufferGeometry, BufferGeometry]>;
-  for (const ty of ['broad', 'pine', 'poplar', 'bush'] as TreeType[]) geoms[ty] = [treeGeometry(ty, 0), treeGeometry(ty, 1)];
-  const treeChunks: TreeChunk[] = [];
-  for (const { type, items } of chunks.values()) {
-    const [gn, gf] = geoms[type as TreeType];
-    const near = new InstancedMesh(gn, mats.foliage, items.length);
-    const far = new InstancedMesh(gf, mats.foliage, items.length);
-    let cx = 0; let cz = 0;
-    items.forEach((ti, i) => {
-      const q = treeList[ti];
-      _m.compose(_p.set(q.x, q.y, q.z), _q.setFromAxisAngle(UP, q.yaw), _s.setScalar(q.s));
-      near.setMatrixAt(i, _m);
-      near.setColorAt(i, q.c);
-      cx += q.x; cz += q.z;
-    });
-    far.instanceMatrix = near.instanceMatrix;
-    far.instanceColor = near.instanceColor;
-    near.computeBoundingSphere();
-    far.boundingSphere = near.boundingSphere;
-    near.castShadow = true;
-    far.castShadow = true;
-    near.receiveShadow = far.receiveShadow = true;
-    group.add(near, far);
-    treeChunks.push({ x: cx / items.length, z: cz / items.length, r: near.boundingSphere!.radius, near, far });
-  }
-
-  const pch = new Map<string, Prop[]>();
-  for (const p of props) {
-    const k = `${p.type}|${Math.floor(p.x / 320)}|${Math.floor(p.z / 320)}`;
-    let c = pch.get(k);
-    if (!c) pch.set(k, (c = []));
-    c.push(p);
-  }
-  const pgeo = new Map<PropType, BufferGeometry>();
-  const small: { mesh: InstancedMesh; x: number; z: number; r: number; max: number }[] = [];
-  for (const list of pch.values()) {
-    const { type } = list[0];
-    let g = pgeo.get(type);
-    if (!g) pgeo.set(type, (g = propGeometry(type)));
-    const mesh = new InstancedMesh(g, mats.prop, list.length);
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    list.forEach((p, i) => {
-      p.mesh = mesh;
-      p.index = i;
-      mesh.setMatrixAt(i, _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(UP, p.yaw), _s.setScalar(1)));
-    });
-    mesh.computeBoundingSphere();
-    mesh.boundingSphere!.radius += 40;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    const bs = mesh.boundingSphere!;
-    small.push({ mesh, x: bs.center.x, z: bs.center.z, r: bs.radius, max: type === 'lamp' || type === 'signal' ? 600 : 260 });
-  }
+  const woods = new TreeField(treeList, treeGeometry, mats.foliage);
+  group.add(woods.group);
+  const field = new PropField(props, propGeometry, mats.prop);
+  group.add(field.group);
 
   // ───────── 风车与船 ─────────
   const blades: Mesh[] = [];
@@ -547,14 +487,10 @@ export function buildProps(
   return {
     group, props, trees, boxes, parked, lamps, lampOf, bushes: treeList.filter((q) => q.type === 'bush').map((q) => ({ x: q.x, z: q.z, r: 1.15 * q.s })),
     crowns: treeList.filter((q) => q.type !== 'bush').map((q) => { const [r, y, h] = CROWN[q.type as keyof typeof CROWN]; return { x: q.x, z: q.z, r: r * q.s, y: q.y + y * q.s, h: h * q.s }; }),
-    update(cam, time, dt) {
-      for (const c of treeChunks) {
-        const d = Math.hypot(cam.x - c.x, cam.z - c.z) - c.r;
-        c.near.visible = d < 62;
-        c.far.visible = !c.near.visible;
-        c.far.castShadow = d < 230;
-      }
-      for (const s of small) s.mesh.visible = Math.hypot(cam.x - s.x, cam.z - s.z) - s.r < s.max;
+    field,
+    update(cam, time, dt, reach) {
+      woods.update(cam);
+      field.update(cam, reach);
       for (const b of blades) b.rotation.z = b.userData.phase + time * 0.9;
       for (const b of boats) {
         b.z += b.v * dt;

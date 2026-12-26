@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, FrontSide, Group, type Material, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
 
 const _c = new Color();
 const cache = new Map<number, [number, number, number]>();
@@ -133,6 +133,9 @@ export class Geo {
 }
 
 /** 按“材质 + 区块”归并静态几何，减少绘制次数，同时保留视锥剔除 */
+/** 只给阴影相机看的图层 */
+export const SHADE_LAYER = 1;
+const SHADE = new MeshBasicMaterial();
 export class Batcher {
   private map = new Map<string, Geo>();
   constructor(private readonly chunk = 280) {}
@@ -143,8 +146,14 @@ export class Batcher {
     if (!g) this.map.set(k, (g = new Geo()));
     return g;
   }
-  build(materials: Record<string, Material>, noCast: ReadonlySet<string>) {
+  /**
+   * 投影另外合并：同一片区里所有材质只留顶点位置，拼成一两个网格，
+   * 放在 SHADE_LAYER 上，只有太阳的阴影相机看得见。
+   */
+  build(materials: Record<string, Material>, noCast: ReadonlySet<string>, shade?: Group) {
     const group = new Group();
+    const casts = new Map<string, Geo[]>();
+
     for (const [k, geo] of this.map) {
       if (!geo.idx.length) continue;
       const name = k.split('|')[0];
@@ -152,10 +161,29 @@ export class Batcher {
       if (!mat) throw new Error(`缺少材质 ${name}`);
       const mesh = new Mesh(geo.geometry(), mat);
       mesh.name = k;
-      mesh.castShadow = !noCast.has(name);
+      // 树叶要按贴图镂空，单独投影
+      const solid = !noCast.has(name) && mat.side === FrontSide && !mat.alphaTest;
+      mesh.castShadow = !noCast.has(name) && !(shade && solid);
+      if (shade && solid) { const c = k.slice(name.length + 1); const l = casts.get(c); if (l) l.push(geo); else casts.set(c, [geo]); }
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
+    }
+    for (const list of casts.values()) {
+      const n = list.reduce((a, g) => a + g.pos.length, 0);
+      const pos = new Float32Array(n);
+      const idx = new Uint32Array(list.reduce((a, g) => a + g.idx.length, 0));
+      let v = 0; let e = 0;
+      for (const g of list) { pos.set(g.pos, v); const o = v / 3; for (let i = 0; i < g.idx.length; i++) idx[e + i] = g.idx[i] + o; v += g.pos.length; e += g.idx.length; }
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(pos, 3));
+      g.setIndex(new BufferAttribute(idx, 1));
+      g.computeBoundingSphere();
+      const mesh = new Mesh(g, SHADE);
+      mesh.castShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.layers.set(SHADE_LAYER);
+      shade!.add(mesh);
     }
     this.map.clear();
     return group;

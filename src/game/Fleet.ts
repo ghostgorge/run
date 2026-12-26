@@ -6,6 +6,8 @@ import type { Lights } from '../fx/Lights';
 import { AIR } from '../world/air';
 import { lit } from '../world/materials';
 import { decalTexture } from '../vehicle/decals';
+import type { Dents } from '../vehicle/damage';
+import { dented, dentShadow } from '../vehicle/dentShader';
 import { fleetGeometry } from '../vehicle/models';
 import { type VariantId, VARIANTS } from '../vehicle/variants';
 
@@ -23,8 +25,11 @@ export interface FleetItem {
   beacon?: number;
   /** 天黑也不开灯：停着的、报废的 */
   dark?: boolean;
+  dents?: Dents;
+  /** 停放车与车流的耐久，没填就是完好 */
+  hp?: number;
 }
-interface Set { paint: InstancedMesh; tail: InstancedMesh; wheel: InstancedMesh; body: InstancedMesh[]; on: InstancedBufferAttribute; n: number; w: number; cap: number; geo: ReturnType<typeof fleetGeometry> }
+interface Set { paint: InstancedMesh; tail: InstancedMesh; wheel: InstancedMesh; body: InstancedMesh[]; on: InstancedBufferAttribute; hurt: [InstancedBufferAttribute, InstancedBufferAttribute]; n: number; w: number; cap: number; geo: ReturnType<typeof fleetGeometry> }
 
 const _m = new Matrix4();
 const _b = new Matrix4();
@@ -59,12 +64,12 @@ export class Fleet {
 
   constructor(private readonly glows: Glows) {
     this.mats = {
-      paint: new MeshStandardMaterial({ metalness: 0.2, roughness: 0.34, envMapIntensity: 1.2 }),
-      detail: lit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 }), 0, true),
-      glass: new MeshStandardMaterial({ color: 0x141c22, roughness: 0.06, metalness: 0.6, envMapIntensity: 1.8 }),
-      tail: new MeshBasicMaterial(),
+      paint: dented(new MeshStandardMaterial({ metalness: 0.2, roughness: 0.34, envMapIntensity: 1.2 }), 'paint'),
+      detail: dented(lit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 }), 0, true), 'trim'),
+      glass: dented(new MeshStandardMaterial({ color: 0x141c22, roughness: 0.06, metalness: 0.6, envMapIntensity: 1.8 }), 'glass'),
+      tail: dented(new MeshStandardMaterial({ emissive: 0xffffff, roughness: 0.4 }), 'tail'),
       wheel: new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 }),
-      decal: new MeshStandardMaterial({ map: decalTexture(), transparent: true, alphaTest: 0.3, roughness: 0.5 }),
+      decal: dented(new MeshStandardMaterial({ map: decalTexture(), transparent: true, alphaTest: 0.3, roughness: 0.5 }), 'paint'),
     };
     this.beacons = new InstancedMesh(new BoxGeometry(1, 0.11, 0.26), new MeshBasicMaterial(), BEACONS);
     this.beacons.setColorAt(0, RED);
@@ -90,12 +95,19 @@ export class Fleet {
     };
     const on = new InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
     geo.detail.setAttribute('aOn', on);
+    const vec = (k: number) => new InstancedBufferAttribute(new Float32Array(cap * k), k).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
+    const hurt: Set['hurt'] = [vec(4), vec(4)];
+    const half = vec(3);
+    const v = VARIANTS[id];
+    for (let i = 0; i < cap; i++) half.setXYZ(i, v.width / 2, v.height, v.length / 2);
+    for (const g of [geo.paint, geo.detail, geo.glass, geo.tail, geo.decal]) if (g) { g.setAttribute('aDentA', hurt[0]); g.setAttribute('aDentB', hurt[1]); g.setAttribute('aHalf', half); }
     const paint = make(geo.paint, this.mats.paint, cap, true);
     const tail = make(geo.tail, this.mats.tail, cap, false);
     for (const o of [paint, tail]) for (let i = 0; i < cap; i++) o.setColorAt(i, _white);
     const body = [paint, tail, make(geo.detail, this.mats.detail, cap, true), make(geo.glass, this.mats.glass, cap, false)];
     if (geo.decal) body.push(make(geo.decal, this.mats.decal, cap, false));
-    s = { paint, tail, wheel: make(geo.wheel, this.mats.wheel, cap * 4, true), body, on, n: 0, w: 0, cap, geo };
+    s = { paint, tail, wheel: make(geo.wheel, this.mats.wheel, cap * 4, true), body, on, hurt, n: 0, w: 0, cap, geo };
+    for (const o of [paint, body[2]]) dentShadow(o);
     this.sets.set(id, s);
     return s;
   }
@@ -130,6 +142,9 @@ export class Fleet {
       const i = set.n++;
       for (const m of set.body) m.setMatrixAt(i, _b);
       set.paint.setColorAt(i, it.color);
+      const dn = it.dents;
+      const [ha, hb] = set.hurt;
+      if (dn) { const { corner: a, side: b } = dn; ha.setXYZW(i, a.x, a.y, a.z, a.w); hb.setXYZW(i, b.x, b.y, b.z, b.w); } else { ha.setXYZW(i, 0, 0, 0, 0); hb.setXYZW(i, 0, 0, 0, 0); }
       const shine = dusk > 0.2 && !it.dark;
       set.on.setX(i, shine ? 1 : 0);
       set.tail.setColorAt(i, it.brake ? BRIGHT : shine ? NIGHT : DIM);
@@ -178,15 +193,16 @@ export class Fleet {
     _t.copy(this.camera).sub(it.pos).normalize();
     const face = _f.dot(_t);
     const far = 1 + d * 0.012;
+    const dn = it.dents;
     for (const s of [1, -1]) {
-      if (face > -0.1) {
+      if (face > -0.1 && (!dn || dn.lamp(s > 0 ? 0 : 1))) {
         _p.set(head.x * s, head.y, head.z + 0.03).applyMatrix4(_b);
         const q = Math.min(1, face + 0.1);
         this.glows.add(_p.x, _p.y, _p.z, (0.32 + 0.62 * q ** 6) * far, 1.25 * q * k, 1.12 * q * k, 0.9 * q * k);
       }
-      if (face < 0.25) { _p.set(tail.x * s, tail.y, tail.z - 0.03).applyMatrix4(_b); const q = (it.brake ? 1.5 : 0.75) * k * Math.min(1, 0.25 - face); this.glows.add(_p.x, _p.y, _p.z, (it.brake ? 0.42 : 0.28) * far, 1.1 * q, 0.05 * q, 0.03 * q); }
+      if (face < 0.25 && (!dn || dn.lamp(s > 0 ? 2 : 3))) { _p.set(tail.x * s, tail.y, tail.z - 0.03).applyMatrix4(_b); const q = (it.brake ? 1.5 : 0.75) * k * Math.min(1, 0.25 - face); this.glows.add(_p.x, _p.y, _p.z, (it.brake ? 0.42 : 0.28) * far, 1.1 * q, 0.05 * q, 0.03 * q); }
     }
-    if (d < 110 && this.lights) {
+    if (d < 110 && this.lights && (!dn || dn.lamp(0) || dn.lamp(1))) {
       _p.set(0, head.y + 0.05, head.z + 0.1).applyMatrix4(_b);
       _f.y -= 0.045;
       this.lights.cone(_p, _f.normalize(), 5.2 * k, 4.8 * k, 4 * k, 40, 0.8, 0.965, true);
@@ -195,7 +211,7 @@ export class Fleet {
   }
   end() {
     for (const s of this.sets.values()) {
-      s.on.needsUpdate = true;
+      s.on.needsUpdate = s.hurt[0].needsUpdate = s.hurt[1].needsUpdate = true;
       for (const m of s.body) { m.count = s.n; m.visible = s.n > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
       s.wheel.count = s.w;
       s.wheel.visible = s.w > 0;

@@ -387,6 +387,8 @@ const box = (l: Link, i: number) => ({ x: l.x[i], z: l.z[i], yaw: l.yaw[i], hw: 
       }
     }
   }
+  /** 被爆炸掀到：交给物理，不再开走 */
+  blast(c: TrafficCar) { if (c.mode === 'drive') this.free(c, 20); c.wrecked = true; }
   private free(c: TrafficCar, speed: number) {
     this.release(c);
     c.mode = 'free';

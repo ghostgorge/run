@@ -19,6 +19,7 @@ import type { PoliceUnit } from '../police/PoliceUnit';
 import { type TrafficCar, yawOf } from '../traffic/Traffic';
 import { VARIANTS } from '../vehicle/variants';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
+import { Dents } from '../vehicle/damage';
 import type { Game } from './Game';
 import type { Parked } from './ParkedCars';
 import type { Ride } from './Rides';
@@ -145,10 +146,10 @@ export class Street {
       const score = d + (1 + (f.x * dx + f.z * dz) / l) * 0.35;
       if (d < 1.55 && score < top) { top = score; best = make(); }
     };
-    if (g.car.up.y > 0.3 && this.sunk(g.car) < 0.5) { const box = boxOf(g.car); look(box, () => ({ kind: 'own', box })); }
-    for (const ride of g.rides.left) if (ride.car.up.y > 0.3 && this.sunk(ride.car) < 0.5) { const box = boxOf(ride.car); look(box, () => ({ kind: 'left', box, ride })); }
-    for (const c of g.parked.cars) { const box = parkedBox(c); look(box, () => ({ kind: 'parked', box, c })); }
-    for (const c of g.traffic.cars) if (c.variant !== 'patrol') { const box = trafficBox(c); look(box, () => ({ kind: 'traffic', box, c })); }
+    if (g.car.up.y > 0.3 && this.sunk(g.car) < 0.5 && !g.car.damage.dead) { const box = boxOf(g.car); look(box, () => ({ kind: 'own', box })); }
+    for (const ride of g.rides.left) if (ride.car.up.y > 0.3 && this.sunk(ride.car) < 0.5 && !ride.car.damage.dead) { const box = boxOf(ride.car); look(box, () => ({ kind: 'left', box, ride })); }
+    for (const c of g.parked.cars) if (!c.dents?.burnt && (c.hp ?? 100) > 0) { const box = parkedBox(c); look(box, () => ({ kind: 'parked', box, c })); }
+    for (const c of g.traffic.cars) if (c.variant !== 'patrol' && !c.dents?.burnt && (c.hp ?? 100) > 0) { const box = trafficBox(c); look(box, () => ({ kind: 'traffic', box, c })); }
     for (const u of g.pursuit.units) if (g.pursuit.stealable(u) && u.car.up.y > 0.5) { const box = boxOf(u.car); look(box, () => ({ kind: 'police', box, u })); }
     return best;
   }
@@ -171,6 +172,9 @@ export class Street {
         if (t.kind === 'traffic') g.traffic.remove(t.c); else g.parked.take(t.c);
         ride = g.rides.make(c.spec, c.color.getHex(), c.variant);
         ride.car.place(x, y + 0.04, z, pose.yaw);
+        // 原来撞成什么样，开走还是什么样
+        if (c.dents) ride.car.damage.dents.copy(c.dents);
+        ride.car.damage.hp = c.hp ?? 100;
         if (t.kind === 'traffic') this.evict(ride.car);
         else g.pursuit.crime('theft', player);
       }
@@ -233,6 +237,8 @@ export class Street {
       player.hurt(Math.min(70, (v - 4) * 2.1), null);
     }
   }
+  /** 没来得及下车，和车一起炸了 */
+  burnUp() { this.player.hurt(999, null); }
   /** 车沉了：人从水面冒出来 */
   swimOut() {
     const { car } = this.g;
@@ -336,7 +342,19 @@ export class Street {
     const u = g.pursuit.units.find((q) => q.car.body.handle === id);
     const car = u?.car ?? (g.car.body.handle === id ? g.car : g.rides.left.find((r) => r.car.body.handle === id)?.car);
     if (car) this.tire(car, h.at, 1);
-    if (u) { g.pursuit.shot(u, damage * 0.16, player); return 'hit'; }
+    const glass = h.at.y - h.body!.translation().y > 0.95;
+    if (glass) g.fx.glass(h.at, _v.set(0, 0, 0), 6);
+    if (u) {
+      if (glass) u.car.damage.dents.side.w = Math.min(1, u.car.damage.dents.side.w + 0.2);
+      const was = u.role;
+      g.pursuit.shot(u, damage * 0.16, player);
+      // 打爆发动机的警车会起火
+      if (u.hp <= 0 && was !== 'dead' && !u.car.damage.dead) g.wrecks.unit(u, true);
+      return 'hit';
+    }
+    if (car) { car.damage.shot(damage * 0.22, glass); return 'none'; }
+    const c = g.traffic.cars.find((q) => q.body.handle === id) ?? g.parked.cars.find((q) => q.body.handle === id);
+    if (c) { c.dents ??= new Dents(); if (glass) c.dents.side.w = Math.min(1, c.dents.side.w + 0.2); g.wrecks.wear(c, damage * 0.42, true); return 'none'; }
     if (!car && h.body!.isDynamic() && h.body!.mass() < 300) h.body!.applyImpulseAtPoint({ x: dir.x * damage * 0.7, y: dir.y * damage * 0.7 + damage * 0.2, z: dir.z * damage * 0.7 }, h.at, true);
     return 'none';
   }
@@ -368,6 +386,9 @@ export class Street {
         g.fx.sparks(h.at, _v.set(0, 0, 0), 1.2);
         if (!this.on && h.body!.handle === g.car.body.handle) {
           if (i === 0) g.audio.impact('metal', 1);
+          const glass = h.at.y - g.car.pos.y > 0.9;
+          g.car.damage.shot(1.3, glass);
+          if (glass) g.fx.glass(h.at, g.car.vel, 6);
           if (this.tire(g.car, h.at, 0.3)) g.ui.alert('爆胎', '轮胎被打穿，车会跑偏');
           else if (Math.random() < 0.3) player.hurt(r.hurt * 0.7, o.pos);
         }

@@ -110,6 +110,8 @@ export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: num
         }`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor - ${gloss.toFixed(2)} * (1.0 - clamp(diffuseColor.g * 3.4, 0.0, 1.0)), 0.05, 1.0);
+        // 玻璃这类光滑面不该坑坑洼洼
+        gritN *= smoothstep(0.1, 0.45, roughnessFactor);
         roughnessFactor = mix(mix(roughnessFactor, ${pool > 0 ? '0.3' : '0.62'}, wetK), 0.035, poolK);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {

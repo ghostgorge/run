@@ -48,6 +48,7 @@ export class PoliceUnit {
   readonly item: FleetItem;
   role: Role = 'chase';
   hp: number;
+  readonly max: number;
   /** 能看见玩家 */
   sees = false;
   /** 正在直接追击（而不是沿路赶来） */
@@ -78,12 +79,12 @@ export class PoliceUnit {
     this.car.place(p.x, p.y + 0.05, p.z, p.yaw);
     if (speed) this.car.launch(speed);
     this.driver = new Driver(this.car);
-    this.hp = TOUGH[variant] ?? 30;
+    this.hp = this.max = TOUGH[variant] ?? 30;
     this.crew = crewOf(variant);
     this.side = id % 2 ? 1 : -1;
     this.timer = (id % 6) / 60;
     this.item = {
-      variant, pos: this.car.pos.clone(), rot: this.car.rot.clone(), color: new Color(spec.colors[0]), beacon: 0.01 + (id * 0.37) % 1,
+      variant, dents: this.car.damage.dents, pos: this.car.pos.clone(), rot: this.car.rot.clone(), color: new Color(spec.colors[0]), beacon: 0.01 + (id * 0.37) % 1,
       wheels: this.car.wheels.map((): WheelPose => ({ y: spec.wheelR, steer: 0, spin: 0, flat: false })),
     };
   }

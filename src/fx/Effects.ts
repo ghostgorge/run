@@ -7,7 +7,7 @@ import type { Surface } from '../core/physics';
 import type { VehiclePhysics, Wheel } from '../vehicle/VehiclePhysics';
 
 const SKIDS = 2600;
-const PUFFS = 420;
+const PUFFS = 620;
 
 /** 胎痕：环形缓冲的贴地四边形 */
 class SkidMarks {
@@ -145,10 +145,10 @@ class Particles {
     // 从远到近画，避免混合顺序错误
     this.list.sort((p, q) => (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 - (p.x - cam.x) ** 2 - (p.z - cam.z) ** 2);
     for (const p of this.list) {
-      const t = p.age / p.life;
+      const t = Math.max(0, p.age) / p.life;
       const size = p.s0 + (p.s1 - p.s0) * Math.sqrt(t);
       this.a.set([p.x, p.y, p.z, size], n * 4);
-      this.b.set([p.r, p.g, p.b, p.a * (1 - t) * Math.min(1, p.age * 14)], n * 4);
+      this.b.set([p.r, p.g, p.b, p.a * (1 - t) * Math.max(0, Math.min(1, p.age * 14))], n * 4);
       if (p.stretch > 0) this.c.set([p.vx, p.vy, p.vz, p.stretch], n * 4);
       else this.c.set([p.rot + t * 1.2, 0, 0, 0], n * 4);
       n++;
@@ -205,6 +205,36 @@ export class Effects {
   /** 报废的车冒黑烟 */
   smolder(at: Vector3, k = 1) {
     this.puffs.add({ x: at.x + rnd(-0.3, 0.3), y: at.y, z: at.z + rnd(-0.3, 0.3), vx: rnd(-0.3, 0.6), vy: rnd(1.4, 2.6), vz: rnd(-0.3, 0.3), age: 0, life: rnd(1.6, 2.8), s0: 0.3, s1: rnd(1.4, 2.4), a: 0.5 * k, r: 0.07, g: 0.07, b: 0.075, rot: rnd(0, 6), grav: -0.3, stretch: 0 });
+  }
+  /** 车头冒出的白汽（水箱漏了） */
+  steam(at: Vector3, v: Vector3, k = 1) {
+    this.puffs.add({ x: at.x + rnd(-0.25, 0.25), y: at.y, z: at.z + rnd(-0.25, 0.25), vx: v.x * 0.35 + rnd(-0.3, 0.3), vy: rnd(1, 1.9), vz: v.z * 0.35 + rnd(-0.3, 0.3), age: 0, life: rnd(0.7, 1.4), s0: 0.16, s1: rnd(0.8, 1.5), a: 0.24 * k, r: 0.8, g: 0.82, b: 0.84, rot: rnd(0, 6), grav: -0.2, stretch: 0 });
+  }
+  /** 火苗，上面带着黑烟 */
+  flame(at: Vector3, v: Vector3, k = 1) {
+    for (let i = 0; i < 2; i++) this.puffs.add({ x: at.x + rnd(-0.4, 0.4) * k, y: at.y + rnd(-0.1, 0.15), z: at.z + rnd(-0.4, 0.4) * k, vx: v.x * 0.5 + rnd(-0.3, 0.3), vy: rnd(1.6, 3.4), vz: v.z * 0.5 + rnd(-0.3, 0.3), age: 0, life: rnd(0.25, 0.55), s0: rnd(0.3, 0.55) * k, s1: 0.08, a: 0.75, r: 3.4, g: rnd(0.9, 1.7), b: 0.16, rot: rnd(0, 6), grav: -2, stretch: 0 });
+    if (Math.random() < 0.6) this.smolder(at, 1.1);
+  }
+  /** 爆炸：火球、浓烟、火星和碎片 */
+  explode(at: Vector3) {
+    const p = this.puffs;
+    for (let i = 0; i < 34; i++) {
+      const a = rnd(0, Math.PI * 2); const e = rnd(0, 1.3); const k = rnd(2, 11);
+      const hot = rnd(0.5, 1);
+      p.add({ x: at.x + rnd(-0.6, 0.6), y: at.y + rnd(0, 0.9), z: at.z + rnd(-0.6, 0.6), vx: Math.cos(a) * Math.cos(e) * k, vy: Math.sin(e) * k * 0.9 + 1.5, vz: Math.sin(a) * Math.cos(e) * k, age: 0, life: rnd(0.35, 0.85), s0: rnd(0.7, 1.4), s1: rnd(2, 3.8), a: 0.95, r: 5.2 * hot, g: 2.1 * hot * hot, b: 0.3 * hot, rot: rnd(0, 6), grav: -1.5, stretch: 0 });
+    }
+    for (let i = 0; i < 30; i++) {
+      const a = rnd(0, Math.PI * 2); const k = rnd(0.5, 5);
+      p.add({ x: at.x + rnd(-1, 1), y: at.y + rnd(0.3, 2), z: at.z + rnd(-1, 1), vx: Math.cos(a) * k, vy: rnd(1.5, 6), vz: Math.sin(a) * k, age: -rnd(0, 0.18), life: rnd(1.6, 3.6), s0: rnd(0.8, 1.5), s1: rnd(3, 5.5), a: 0.62, r: 0.055, g: 0.05, b: 0.048, rot: rnd(0, 6), grav: -0.5, stretch: 0 });
+    }
+    const still = new Vector3();
+    for (let i = 0; i < 3; i++) this.sparks(at, still, 16);
+    for (let i = 0; i < 22; i++) p.add({ x: at.x, y: at.y + 0.5, z: at.z, vx: rnd(-11, 11), vy: rnd(4, 14), vz: rnd(-11, 11), age: 0, life: rnd(0.9, 1.9), s0: rnd(0.08, 0.22), s1: 0.07, a: 2, r: 0.04, g: 0.04, b: 0.042, rot: rnd(0, 6), grav: 15, stretch: 0 });
+    for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2; p.add({ x: at.x + Math.cos(a), y: at.y + 0.15, z: at.z + Math.sin(a), vx: Math.cos(a) * 13, vy: rnd(0.2, 1), vz: Math.sin(a) * 13, age: 0, life: rnd(0.6, 1.1), s0: 0.6, s1: rnd(1.8, 2.8), a: 0.3, r: 0.5, g: 0.46, b: 0.4, rot: rnd(0, 6), grav: 0, stretch: 0 }); }
+  }
+  /** 碎玻璃：亮闪闪的小颗粒 */
+  glass(at: Vector3, v: Vector3, n = 14) {
+    for (let i = 0; i < n; i++) this.puffs.add({ x: at.x + rnd(-0.3, 0.3), y: at.y + rnd(-0.15, 0.25), z: at.z + rnd(-0.3, 0.3), vx: v.x * 0.5 + rnd(-2.6, 2.6), vy: rnd(0.6, 3.6), vz: v.z * 0.5 + rnd(-2.6, 2.6), age: 0, life: rnd(0.4, 0.9), s0: rnd(0.02, 0.05), s1: 0.02, a: 1.8, r: 0.85, g: 0.95, b: 1, rot: rnd(0, 6), grav: 13, stretch: 0 });
   }
   /** 渲染之后调用 */
   afterRender() { this.skids.flushRanges(); }

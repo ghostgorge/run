@@ -445,6 +445,9 @@ export class Pursuit {
       this.squad.post(u.variant === 'swat' || u.variant === 'armor' ? 'swat' : 'patrol', px, y + 0.02, pz, Math.atan2(-b.tx, -b.tz), u);
     }
   }
+  /** 换了颜色：只要没被当场看见，警察就认不出来 */
+  repainted(p: Suspect) { this.swapped(p); return !this.known; }
+  get watched() { return this.air.view || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view); }
   /** 警车挨了一枪 */
   shot(u: PoliceUnit, damage: number, p: Suspect) {
     const was = u.role;

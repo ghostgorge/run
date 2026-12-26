@@ -2,6 +2,8 @@ export type Quality = 'low' | 'medium' | 'high';
 export interface Settings {
   quality: Quality;
   autoScale: boolean;
+  /** 玩家自己选过画质，就不再替他改 */
+  chosen: boolean;
   volume: number;
   mouse: number;
   invertY: boolean;
@@ -16,7 +18,7 @@ export interface Settings {
   flow: boolean;
 }
 const KEY = 'run.settings.v1';
-const DEFAULTS: Settings = { quality: 'medium', autoScale: true, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true, time: 2, sky: 'clear', flow: true };
+const DEFAULTS: Settings = { quality: 'medium', autoScale: true, chosen: false, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true, time: 2, sky: 'clear', flow: true };
 
 export const settings: Settings = { ...DEFAULTS };
 try {

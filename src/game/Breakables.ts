@@ -2,6 +2,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { GROUPS, type Physics, RAPIER, STEP_DT } from '../core/physics';
 import { yawQuat } from '../core/geo';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
+import type { PropField } from '../world/PropField';
 import { type Prop, PROP_DEFS } from '../world/props';
 
 const CELL = 16;
@@ -26,7 +27,7 @@ export class Breakables {
   onBreak: (prop: Prop, speed: number, at: Vector3, by: VehiclePhysics) => void = () => undefined;
   onRestore: (prop: Prop) => void = () => undefined;
 
-  constructor(private readonly physics: Physics, props: Prop[]) {
+  constructor(private readonly physics: Physics, props: Prop[], private readonly field: PropField | null = null) {
     for (const p of props) {
       const k = key(p.x, p.z);
       let l = this.cells.get(k);
@@ -114,17 +115,13 @@ export class Breakables {
   }
 
   private write(p: Prop, x: number, y: number, z: number) {
-    if (!p.mesh) return;
-    p.mesh.setMatrixAt(p.index, _m.compose(_p.set(x, y, z), _q, _s));
-    p.mesh.instanceMatrix.needsUpdate = true;
+    this.field?.set(p, _m.compose(_p.set(x, y, z), _q, _s));
   }
   private restore(l: Loose) {
     const p = l.prop;
     this.physics.world.removeRigidBody(l.body);
     this.loose.delete(p);
-    const q = yawQuat(p.yaw);
-    _q.set(q.x, q.y, q.z, q.w);
-    this.write(p, p.x, p.y, p.z);
+    this.field?.set(p, null);
     this.onRestore(p);
   }
 

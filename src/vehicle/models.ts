@@ -1,6 +1,8 @@
 import {
-  BoxGeometry, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Vector3,
+  BoxGeometry, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Vector3, type Material, MeshDepthMaterial,
 } from 'three';
+import type { Dents } from './damage';
+import { dented } from './dentShader';
 import { Geo, rgb, type RGB } from '../core/geo';
 import { clamp01, lerp, smoothstep } from '../core/math';
 import { BikeKit, smokedGlass } from './bike';
@@ -658,22 +660,24 @@ export interface VehicleModel {
   beacon?: { lamps: Mesh<BoxGeometry, MeshBasicMaterial>[]; x: number; y: number; z: number };
 }
 
-const addParts = (to: Group, parts: Parts, m: CarMaterials) => {
+const addParts = (to: Group, parts: Parts, m: CarMaterials, depth?: Material) => {
   for (const k of Object.keys(parts) as Part[]) {
     if (!parts[k].idx.length) continue;
     const mesh = new Mesh(parts[k].geometry(), m[k]);
     mesh.castShadow = k !== 'head' && k !== 'tail';
     mesh.receiveShadow = true;
     mesh.name = k;
+    if (depth) mesh.customDepthMaterial = depth;
     to.add(mesh);
   }
 };
 
-export function createVehicleModel(spec: VehicleSpec, color: number): VehicleModel {
+export function createVehicleModel(spec: VehicleSpec, color: number, dents?: Dents): VehicleModel {
   const root = new Group();
   const body = new Group();
   const cabin = new Group();
   const mats = carMaterials(color, true);
+  let depth: Material | undefined;
   root.add(body);
   body.add(cabin);
   const wg = wheelGeometry(spec);
@@ -707,8 +711,14 @@ export function createVehicleModel(spec: VehicleSpec, color: number): VehicleMod
   } else {
     const sh = SHAPES[spec.shape ?? spec.id]!;
     const { parts, cab, decal, shell } = buildCar(spec, sh);
-    addParts(body, parts, mats);
-    addParts(cabin, cab, mats);
+    if (dents) {
+      const src = { dents, half: new Vector3(spec.width / 2, spec.height, spec.length / 2) };
+      dented(mats.paint, 'paint', src); dented(mats.trim, 'trim', src); dented(mats.metal, 'trim', src);
+      dented(mats.glass, 'glass', src); dented(mats.head, 'lamp', src); dented(mats.tail, 'lamp', src);
+      depth = dented(new MeshDepthMaterial(), 'depth', src);
+    }
+    addParts(body, parts, mats, depth);
+    addParts(cabin, cab, mats, depth);
     if (decal.idx.length) {
       // 抢来的警车：贴花和警灯
       cabin.add(new Mesh(decal.geometry(), new MeshStandardMaterial({ map: decalTexture(), transparent: true, alphaTest: 0.3, roughness: 0.5 })));

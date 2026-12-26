@@ -41,7 +41,7 @@ export type Pursued = 'clean' | 'chase' | 'search';
 
 type Help = [string[], string][];
 const KEY_HELP: Help = [
-  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、换轮胎'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'],
+  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、修车'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'],
 ];
 const FOOT_HELP: Help = [
   [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '推开'], [['V'], '换肩、拉远'],
@@ -76,7 +76,7 @@ export class Ui {
   private readonly d = {
     speed: h('div', { class: 'speed' }, '0'), gear: h('span', { class: 'gear' }, 'N'), rpm: h('i'), rpmBox: h('div', { class: 'rpm' }), road: h('b'), area: h('span'), clock: h('time'), street: h('div', { class: 'street' }), keys: h('div', { class: 'keys' }), fps: h('div', { class: 'fps' }),
     stars: [] as HTMLElement[], wanted: h('div', { class: 'wanted', role: 'status', hidden: true }), state: h('span', { class: 'state' }), hide: h('i'), hideBox: h('div', { class: 'hide' }),
-    radio: h('div', { class: 'radio' }), alert: h('div', { class: 'alert', role: 'status' }), arrest: h('div', { class: 'arrest', hidden: true }), arrestBar: h('i'), tires: h('div', { class: 'tires', hidden: true }), radar: h('div', { class: 'radar' }),
+    radio: h('div', { class: 'radio' }), alert: h('div', { class: 'alert', role: 'status' }), arrest: h('div', { class: 'arrest', hidden: true }), arrestBar: h('i'), tires: h('div', { class: 'tires', hidden: true }), body: h('u'), bodyText: h('span'), radar: h('div', { class: 'radar' }),
     banner: h('div', { class: 'banner', role: 'status' }), dash: h('div', { class: 'dash' }),
     hp: h('i'), hpBox: h('div', { class: 'hp' }), gun: h('div', { class: 'gun', hidden: true }), gunName: h('span'), mag: h('b'), spare: h('span', { class: 'spare' }),
     cross: h('div', { class: 'cross', hidden: true }), mark: h('div', { class: 'mark' }), pain: h('div', { class: 'pain' }), wedge: h('div', { class: 'wedge' }),
@@ -227,7 +227,7 @@ export class Ui {
     d.cross.append(h('u'));
     d.dash.append(d.tires, d.speed, h('div', { class: 'row' }, d.rpmBox, d.gear, h('span', { class: 'unit' }, 'km/h')));
     for (const c of ['fl', 'fr', 'rl', 'rr']) d.tires.append(h('i', { class: c }));
-    d.tires.append(h('span', {}, '爆胎'));
+    d.tires.append(h('b', {}, d.body), d.bodyText);
     this.hud = h('div', { class: 'hud', hidden: true },
       d.radar,
       d.street, d.wanted, d.radio, d.alert, d.arrest, d.banner,
@@ -312,8 +312,27 @@ export class Ui {
     show(d.hideBox, state === 'search');
   }
   starPop() { const { wanted } = this.d; wanted.classList.remove('pop'); void wanted.offsetWidth; wanted.classList.add('pop'); }
-  arrest(v: number) { show(this.d.arrest, v > 0.04); this.d.arrestText.textContent = this.walking ? '被抓住了，按 E 推开' : '被围住了，快冲出去'; this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`; }
-  tires(flat: boolean[]) { const { tires } = this.d; show(tires, flat.some(Boolean)); flat.forEach((f, i) => tires.children[i].classList.toggle('flat', f)); }
+  arrest(v: number) { if (this.d.arrest.classList.contains('fix')) return; show(this.d.arrest, v > 0.04); this.d.arrestText.textContent = this.walking ? '被抓住了，按 E 推开' : '被围住了，快冲出去'; this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`; }
+  /** 车况：耐久、哪个轮胎爆了、是否着火 */
+  condition(flat: boolean[], hp = 100, fire = false) {
+    const { tires, body, bodyText } = this.d;
+    const burst = flat.some(Boolean);
+    show(tires, burst || hp < 99 || fire);
+    flat.forEach((f, i) => tires.children[i].classList.toggle('flat', f));
+    body.style.transform = `scaleY(${(Math.max(0, hp) / 100).toFixed(2)})`;
+    tires.classList.toggle('bad', hp < 30);
+    tires.classList.toggle('fire', fire);
+    bodyText.textContent = fire ? '着火' : burst ? '爆胎' : `${Math.ceil(hp)}%`;
+  }
+  /** 快修点的进度 */
+  fixing(v: number) {
+    const { arrest } = this.d;
+    if (v <= 0) { if (arrest.classList.contains('fix')) { arrest.classList.remove('fix'); show(arrest, false); } return; }
+    arrest.classList.add('fix');
+    show(arrest, true);
+    this.d.arrestText.textContent = '正在修车、换漆';
+    this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`;
+  }
   radio(text: string) {
     const { radio } = this.d;
     radio.textContent = text;
@@ -336,7 +355,7 @@ export class Ui {
     this.bannerTimer = window.setTimeout(() => banner.classList.remove('on'), 5000);
   }
   /** 新开一局时清掉旧的提示 */
-  hush() { for (const e of [this.d.radio, this.d.alert, this.d.banner, this.toastEl]) e.classList.remove('on'); this.arrest(0); this.tires([false, false, false, false]); this.prompt(null); this.stealth(null, ''); this.aim(false, 0, false); this.d.pain.classList.remove('on', 'low'); this.d.wedge.classList.remove('on'); }
+  hush() { for (const e of [this.d.radio, this.d.alert, this.d.banner, this.toastEl]) e.classList.remove('on'); this.arrest(0); this.condition([false, false, false, false]); this.fixing(0); this.prompt(null); this.stealth(null, ''); this.aim(false, 0, false); this.d.pain.classList.remove('on', 'low'); this.d.wedge.classList.remove('on'); }
 
   // ───────── 步行 ─────────
   onFoot(on: boolean) {
@@ -444,11 +463,12 @@ export class Ui {
       return e;
     };
     const q: [Quality, string][] = [['low', '低'], ['medium', '中'], ['high', '高']];
-    const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': '画质' });
+    const seg = (this.qualitySeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': '画质' }));
     for (const [k, t] of q) {
-      seg.append(h('button', { role: 'radio', 'aria-checked': String(settings.quality === k), onclick: (e: Event) => {
+      seg.append(h('button', { role: 'radio', 'aria-checked': String(settings.quality === k), 'data-q': k, onclick: () => {
         settings.quality = k;
-        seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === e.currentTarget)));
+        settings.chosen = true;
+        this.showQuality();
         saveSettings(); on.settings(); on.sound();
       } }, t));
     }
@@ -459,7 +479,7 @@ export class Ui {
       h('div', { class: 'acts' }, h('h2', {}, '暂停'), act('继续', on.resume, 'main'), act('回到路上', on.reset), act('换车、换地点', on.garage)),
       h('div', {}, h('h3', {}, '设置'), h('div', { class: 'set' },
         h('span', {}, '画质'), seg,
-        ...row('s-auto', '自动调节清晰度', check('s-auto', () => settings.autoScale, (v) => { settings.autoScale = v; }), '卡顿时降低分辨率保持流畅'),
+        ...row('s-auto', '自动调节清晰度', check('s-auto', () => settings.autoScale, (v) => { settings.autoScale = v; }), '卡顿时降低分辨率，还不够就换低一档画质'),
         ...row('s-vol', '音量', range('s-vol', 0, 1, 0.05, () => settings.volume, (v) => { settings.volume = v; })),
         ...row('s-mouse', '鼠标灵敏度', range('s-mouse', 0.3, 2.5, 0.1, () => settings.mouse, (v) => { settings.mouse = v; })),
         ...row('s-inv', '上下反转', check('s-inv', () => settings.invertY, (v) => { settings.invertY = v; })),
@@ -471,6 +491,9 @@ export class Ui {
       h('div', {}, h('h3', {}, '开车'), keys(KEY_HELP), pad(PAD_HELP)),
       h('div', {}, h('h3', {}, '步行'), keys(FOOT_HELP), pad(PAD_FOOT))));
   }
+
+  private qualitySeg!: HTMLElement;
+  showQuality() { this.qualitySeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === settings.quality))); }
 
   // ───────── 地图 ─────────
   private buildMap() {

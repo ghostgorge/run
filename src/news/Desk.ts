@@ -22,7 +22,7 @@ export interface Facts {
   air: boolean;
 }
 export type Beat =
-  | 'open' | 'stars' | 'check' | 'spikes' | 'wall' | 'fortress' | 'runBlock' | 'popped' | 'foot' | 'swap' | 'shots' | 'downed' | 'wreck' | 'crash' | 'lost' | 'found' | 'escaped' | 'busted' | 'dropped' | 'water' | 'air' | 'airHit' | 'usHit' | 'fast' | 'jump';
+  | 'open' | 'stars' | 'check' | 'spikes' | 'wall' | 'fortress' | 'runBlock' | 'popped' | 'foot' | 'swap' | 'shots' | 'downed' | 'wreck' | 'crash' | 'lost' | 'found' | 'escaped' | 'busted' | 'dropped' | 'water' | 'air' | 'airHit' | 'usHit' | 'fast' | 'jump' | 'blast' | 'burning';
 
 export interface Story { head: string; sub: string; say: string; weight: number }
 
@@ -33,10 +33,10 @@ const CN = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九'
 export const count = (n: number) => (n <= 10 ? CN[n] : String(n));
 /** 分量：越大越优先，能打断正在念的稿子 */
 const WEIGHT: Record<Beat, number> = {
-  open: 9, busted: 10, dropped: 10, escaped: 10, airHit: 8, usHit: 8, stars: 7, fortress: 6, foot: 7, swap: 7, lost: 7, found: 7, runBlock: 7, popped: 6, downed: 6, shots: 5, water: 7, wreck: 5, spikes: 5, wall: 5, check: 4, crash: 3, air: 6, fast: 3, jump: 3,
+  open: 9, busted: 10, dropped: 10, escaped: 10, airHit: 8, usHit: 8, stars: 7, fortress: 6, foot: 7, swap: 7, lost: 7, found: 7, runBlock: 7, popped: 6, downed: 6, shots: 5, water: 7, wreck: 5, spikes: 5, wall: 5, check: 4, crash: 3, air: 6, fast: 3, jump: 3, blast: 8, burning: 7,
 };
 /** 同一类事隔多久才再报一次（秒） */
-const REST: Partial<Record<Beat, number>> = { shots: 40, downed: 25, wreck: 16, crash: 22, spikes: 20, check: 20, wall: 20, fortress: 20, fast: 45, popped: 12, swap: 8, foot: 8, lost: 6, found: 6, jump: 20, usHit: 20, airHit: 20 };
+const REST: Partial<Record<Beat, number>> = { shots: 40, downed: 25, wreck: 16, crash: 22, spikes: 20, check: 20, wall: 20, fortress: 20, fast: 45, popped: 12, swap: 8, foot: 8, lost: 6, found: 6, jump: 20, usHit: 20, airHit: 20, blast: 14, burning: 20 };
 
 const SCRIPT: Record<Beat, Write> = {
   open: (f) => [
@@ -65,6 +65,11 @@ const SCRIPT: Record<Beat, Write> = {
   ],
   shots: (f) => [{ head: `${at(f)}附近传出枪声`, say: '我们听到了枪声。请附近的市民马上躲进室内，远离窗户。' }, { head: '现场发生交火', say: '现场正在交火，我们把高度再拉高一些。' }],
   downed: () => [{ head: '有警察受伤', say: '有警察倒地了，救护人员正在赶来。' }],
+  blast: (f) => [
+    { head: `${at(f)}发生爆炸`, say: '爆炸了！有车辆爆炸，火光冲天，请附近的市民马上远离。' },
+    { head: '现场有车辆爆炸起火', say: '又是一声巨响，现场浓烟滚滚，消防车正在赶来。' },
+  ],
+  burning: () => [{ head: '目标车辆起火', say: '那辆车冒火了！车里的人得赶快出来，它随时可能爆炸。' }],
   wreck: (f) => [
     { head: '一辆警车报废', say: `一辆警车撞坏了，停在路边冒烟。${f.units > 1 ? `后面还有${count(f.units)}辆在追。` : ''}` },
     { head: '警车退出追捕', say: '又少了一辆警车，这场追逐的代价不小。' },

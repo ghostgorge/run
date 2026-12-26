@@ -2,6 +2,7 @@ import { COND } from '../core/conditions';
 import { Quaternion, Vector3 } from 'three';
 import { approach, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { GROUPS, type Physics, RAPIER, STEP_DT, type Surface } from '../core/physics';
+import { Damage } from './damage';
 import type { VehicleSpec } from './specs';
 
 /**
@@ -39,6 +40,7 @@ const UP = new Vector3(0, 1, 0);
 const LEFT = new Vector3(1, 0, 0);
 const SURFACE_GRIP: Record<Surface, number> = { asphalt: 1, dirt: 0, grass: 0, hard: 0.9 };
 
+const _q = new Quaternion();
 const FLAT_RADIUS = 0.84;
 const FLAT_GRIP = 0.6;
 
@@ -85,6 +87,12 @@ export class VehiclePhysics {
   lean = 0;
   /** 动力倍率：警车追赶时使用 */
   boost = 1;
+  /** 损坏带来的动力折扣与跑偏（只有玩家的车会用到） */
+  health = 1;
+  pull = 0;
+  readonly damage: Damage;
+  /** 最近一次撞击在车身上的位置（局部） */
+  readonly hitAt = new Vector3();
 
   private readonly k: number;
   private readonly c: number;
@@ -97,6 +105,7 @@ export class VehiclePhysics {
 
   constructor(readonly physics: Physics, readonly spec: VehicleSpec) {
     const s = spec;
+    this.damage = new Damage(spec);
     this.gravity = -physics.world.gravity.y;
     const desc = RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setCanSleep(false).setLinearDamping(0).setAngularDamping(0.35);
     const k = s.bike ? 1.5 : 1;
@@ -161,7 +170,7 @@ export class VehiclePhysics {
     for (const k of list) if (!this.wheels[k].flat) { this.wheels[k].flat = true; hit = true; }
     return hit;
   }
-  repair() { for (const w of this.wheels) w.flat = false; }
+  repair() { for (const w of this.wheels) w.flat = false; this.damage.repair(); }
   get flats() { return this.wheels.filter((w) => w.flat).length / (this.spec.bike ? 2 : 1); }
   /** 爆胎后车轮的有效半径 */
   radius(w: Wheel) { return this.spec.wheelR * (w.flat ? FLAT_RADIUS : 1); }
@@ -241,7 +250,7 @@ export class VehiclePhysics {
     const yawRate = this.ang.dot(this.up);
     const align = abs > 4 && speed > 0 ? Math.atan2(lat + yawRate * s.axleF, abs) : 0;
     const drifting = smoothstep(0.12, 0.3, Math.abs(this.sideslip));
-    const want = clamp(this.steerInput * limit + align * lerp(0.28, 0.72, drifting), -max, max);
+    const want = clamp(this.steerInput * limit + align * lerp(0.28, 0.72, drifting) + this.pull * smoothstep(3, 12, abs), -max, max);
     this.steer = damp(this.steer, want, 22, dt);
 
     // ── 变速箱（决定声浪与换挡顿挫）──
@@ -413,7 +422,7 @@ export class VehiclePhysics {
 
   private engineForce(abs: number) {
     const s = this.spec;
-    return s.mass * s.pull * this.boost * Math.min(1, (s.powerSpeed * this.boost) / Math.max(abs, 0.1));
+    return s.mass * s.pull * this.boost * this.health * Math.min(1, (s.powerSpeed * this.boost) / Math.max(abs, 0.1));
   }
   private push(impulse: Vector3, at: Vector3) {
     this.body.applyImpulseAtPoint(impulse, at, true);
@@ -464,6 +473,29 @@ export class VehiclePhysics {
     d.sub(this.expected);
     this.impact = d.length();
     this.impactDir.copy(d).multiplyScalar(this.impact > 0 ? 1 / this.impact : 0);
+    if (this.impact > 1.8) this.crumple();
+  }
+
+  /** 找出撞在哪里，记到车身上 */
+  private crumple() {
+    const { spec: s, impactDir: d } = this;
+    const q = _q.copy(this.rot).invert();
+    const dir = v.b.copy(d).applyQuaternion(q);
+    // 落地时力从轮子来，不算撞车
+    if (dir.y > 0.8 && this.up.y > 0.5) return;
+    const { world } = this.physics;
+    let n = 0;
+    const at = this.hitAt.set(0, 0, 0);
+    for (let i = 0; i < this.body.numColliders(); i++) {
+      const c = this.body.collider(i);
+      world.contactPairsWith(c, (o) => world.contactPair(c, o, (m) => {
+        for (let k = 0; k < m.numSolverContacts(); k++) { const p = m.solverContactPoint(k); if (p) { at.x += p.x; at.y += p.y; at.z += p.z; n++; } }
+      }));
+    }
+    if (n) at.multiplyScalar(1 / n).sub(this.pos).applyQuaternion(q);
+    // 查不到接触点时，按受力方向推算
+    else at.set(clamp(-dir.x * 2, -1, 1) * s.width * 0.5, s.height * 0.4, clamp(-dir.z * 2, -1, 1) * s.length * 0.5);
+    this.damage.hit(at, dir, this.impact);
   }
 
   get kmh() { return Math.abs(this.speed) * 3.6; }

@@ -21,7 +21,7 @@ export class VehicleView {
   near = true;
   private brake = 0;
 
-  constructor(readonly car: VehiclePhysics, color: number) { this.model = createVehicleModel(car.spec, color); }
+  constructor(readonly car: VehiclePhysics, color: number) { this.model = createVehicleModel(car.spec, color, car.damage.dents); }
 
   update(alpha: number, dt: number) {
     const { car, model: m } = this;
@@ -60,10 +60,10 @@ export class VehicleView {
     m.mats.tail.emissiveIntensity = (on ? 0.45 + AIR.t.z * 0.9 : 0.08) + this.brake * 4.2;
     m.mats.head.emissiveIntensity = on ? 2.2 + AIR.t.z * 2.6 : 0.12;
     const c = m.cockpit;
-    if (c?.group.visible) c.update(car, dt);
+    if (c?.group.visible) { c.crack = car.damage.dents.side.w; c.update(car, dt); }
   }
   /** 车灯亮着没有 */
-  get lit() { return this.driven && (this.lights ?? AIR.t.z > 0.22); }
+  get lit() { return this.driven && !this.car.damage.dead && (this.lights ?? AIR.t.z > 0.22); }
   /** 车灯照亮路面与灯头光晕；first 时不画自己灯头的光晕 */
   beams(glows: Glows, lights: Lights, cam: Vector3) {
     if (!this.lit) return;
@@ -72,15 +72,20 @@ export class VehicleView {
     const put = (x: number, y: number, z: number) => _g.set(x, y, z).applyQuaternion(this.rot).add(this.pos);
     _f.set(0, 0, 1).applyQuaternion(this.rot);
     const face = _f.dot(_t.copy(cam).sub(this.pos).normalize());
+    const { dents } = this.car.damage;
+    const ok = [dents.lamp(0), dents.lamp(1), dents.lamp(2), dents.lamp(3)];
     for (const s of head.x ? [1, -1] : [0]) {
-      if (face > 0) { put(head.x * s, head.y, head.z + 0.03); glows.add(_g.x, _g.y, _g.z, 0.35 + 0.8 * face ** 6, 1.2 * face * k, 1.08 * face * k, 0.88 * face * k); }
-      if (face < 0.2 && !this.first) { put(tail.x * s, tail.y, tail.z - 0.03); const q = (0.5 + this.brake) * k * Math.min(1, 0.2 - face); glows.add(_g.x, _g.y, _g.z, 0.3 + this.brake * 0.14, 1.1 * q, 0.05 * q, 0.03 * q); }
+      const i = s < 0 ? 1 : 0;
+      if (face > 0 && ok[i]) { put(head.x * s, head.y, head.z + 0.03); glows.add(_g.x, _g.y, _g.z, 0.35 + 0.8 * face ** 6, 1.2 * face * k, 1.08 * face * k, 0.88 * face * k); }
+      if (face < 0.2 && !this.first && ok[2 + i]) { put(tail.x * s, tail.y, tail.z - 0.03); const q = (0.5 + this.brake) * k * Math.min(1, 0.2 - face); glows.add(_g.x, _g.y, _g.z, 0.3 + this.brake * 0.14, 1.1 * q, 0.05 * q, 0.03 * q); }
     }
     if (AIR.t.z < 0.05) return;
-    put(0, head.y + 0.08, head.z + 0.12);
+    // 碎了一只灯，亮度减半、光偏到另一边
+    const live = (ok[0] ? 1 : 0) + (ok[1] ? 1 : 0);
+    put(live === 1 ? (ok[0] ? head.x : -head.x) : 0, head.y + 0.08, head.z + 0.12);
     _f.y -= 0.035;
-    const n = AIR.t.z;
-    lights.cone(_g, _f.normalize(), 9.4 * n, 8.7 * n, 7.3 * n, 66, 0.79, 0.965, true, 100);
+    const n = AIR.t.z * live * 0.5;
+    if (live) lights.cone(_g, _f.normalize(), 9.4 * n, 8.7 * n, 7.3 * n, 66, 0.79, 0.965, true, 100);
     if (this.brake > 0.3) { put(0, tail.y, tail.z - 0.25); lights.point(_g.x, _g.y, _g.z, 1.8 * n * this.brake, 0.07, 0.03, 8, 20); }
   }
   /** 警灯：左右交替，各闪两下 */

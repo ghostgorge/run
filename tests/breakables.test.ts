@@ -7,7 +7,7 @@ import { flat, IDLE, spawn } from './helpers';
 
 async function hit(type: PropType, speed: number, seconds = 1.5) {
   const p = await flat();
-  const prop: Prop = { type, x: 0, y: 0, z: 14, yaw: 0.3, index: 0 };
+  const prop: Prop = { type, x: 0, y: 0, z: 14, yaw: 0.3 };
   const b = new Breakables(p, [prop]);
   let broken = 0;
   b.onBreak = () => { broken++; };

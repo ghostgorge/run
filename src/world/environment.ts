@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { fbm, lerp, noise2, smoothstep } from '../core/math';
+import { SHADE_LAYER } from '../core/geo';
 import { riverHalf, riverX, WATER_Y, WORLD_HALF } from './layout';
 import { AIR, airUniforms } from './air';
 import { type Climate, Mood } from './climate';
@@ -291,6 +292,7 @@ export class Environment {
     scene.fog = this.fog;
 
     this.sun.castShadow = true;
+    this.sun.shadow.camera.layers.enable(SHADE_LAYER);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 420;
     this.sun.shadow.bias = -0.00025;

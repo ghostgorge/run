@@ -74,5 +74,7 @@ export class ParkedCars {
     c.pos.set(h.x, h.y, h.z);
     c.rot.copy(yawQuat(h.yaw) as Quaternion);
     c.moved = false;
+    // 换成一辆完好的
+    if (c.dents) { if (c.dents.burnt) c.color.set(pick(Math.random, c.spec.colors)); c.dents = undefined; c.hp = undefined; }
   }
 }

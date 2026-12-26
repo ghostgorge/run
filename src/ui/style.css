@@ -137,13 +137,20 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .arrest b { display: block; font: 400 27px/1.2 var(--title); text-shadow: 0 2px 4px rgba(0,0,0,.7); margin-bottom: 8px; }
 .arrest div { height: 10px; background: rgba(20,24,27,.75); }
 .arrest i { display: block; height: 100%; background: var(--red); transform-origin: left; }
+.arrest.fix i { background: var(--paper); }
 .banner { position: absolute; left: 0; right: 0; top: 24vh; text-align: center; color: #fff; opacity: 0; transition: opacity .5s; text-shadow: 0 2px 4px rgba(0,0,0,.6), 0 0 34px rgba(0,0,0,.5); }
 .banner b { display: block; font: 400 clamp(64px, 9vw, 116px)/1 var(--title); }
 .banner span { display: inline-block; margin-top: 12px; background: var(--ink); padding: 6px 16px; font-size: 17px; text-shadow: none; }
 .banner.on { opacity: 1; transition-duration: .15s; }
 .dash .tires { position: absolute; right: calc(100% + 26px); bottom: 2px; width: 92px; height: 58px; text-shadow: none; }
-.dash .tires i { position: absolute; width: 9px; height: 20px; background: #fff; border-radius: 2px; }
-.dash .tires .fl { left: 0; top: 2px; } .dash .tires .fr { left: 27px; top: 2px; } .dash .tires .rl { left: 0; bottom: 2px; } .dash .tires .rr { left: 27px; bottom: 2px; }
+.dash .tires i { position: absolute; width: 7px; height: 16px; background: #fff; border-radius: 2px; z-index: 1; }
+.dash .tires b { position: absolute; left: 5px; top: 0; width: 26px; height: 58px; border-radius: 9px 9px 6px 6px; background: rgba(20,24,27,.75); overflow: hidden; outline: 1.5px solid rgba(255,255,255,.55); }
+.dash .tires u { position: absolute; inset: 0; background: #fff; opacity: .82; transform-origin: bottom; transition: transform .25s; }
+.dash .tires.bad u, .dash .tires.fire u { background: var(--red); opacity: 1; }
+.dash .tires.fire b { box-shadow: 0 0 0 2px var(--red); animation: blaze .5s steps(2) infinite; }
+.dash .tires.fire span { color: #ff8a70; }
+@keyframes blaze { 50% { background: var(--red); } }
+.dash .tires .fl { left: 0; top: 7px; } .dash .tires .fr { left: 29px; top: 7px; } .dash .tires .rl { left: 0; bottom: 6px; } .dash .tires .rr { left: 29px; bottom: 6px; }
 .dash .tires .flat { background: var(--red); box-shadow: 0 0 0 2px var(--ink); }
 .dash .tires span { position: absolute; right: 0; top: 16px; font-size: 17px; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
 .hud.dim .dash, .hud.dim .radar, .hud.dim .radio, .hud.dim .arrest, .hud.dim .alert, .hud.dim .street, .hud.dim .keys, .hud.dim .wanted .state, .hud.dim .hide { display: none; }

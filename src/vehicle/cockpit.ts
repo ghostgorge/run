@@ -1,3 +1,4 @@
+import { CRACK } from './dentShader';
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CustomBlending, CylinderGeometry, Euler, FrontSide, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Quaternion, ShaderMaterial, SRGBColorSpace, type Texture, TorusGeometry, Vector3,
@@ -464,14 +465,16 @@ class Dials {
 /** 前风挡：天光反射、仪表台倒影、迎光时的灰尘；下雨时有水珠和雨刮扫过的痕迹 */
 const wipe = { value: 0 };
 const aspect = { value: 2.3 };
+const crack = { value: 0 };
 /** 雨刮：支点在下沿的横向位置、长度（以玻璃高度为单位） */
 const WIPE = [{ x: 0.2, r: 0.98 }, { x: 0.6, r: 0.98 }];
 const glass = new ShaderMaterial({
   transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, side: FrontSide,
-  uniforms: { ...airUniforms(), uWipe: wipe, uAsp: aspect },
+  uniforms: { ...airUniforms(), uWipe: wipe, uAsp: aspect, uCrack: crack },
   vertexShader: /* glsl */ `varying vec3 vN, vW; varying vec2 vQ; void main() { vQ = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
-    uniform vec3 airSun, airBeam, airSky; uniform vec4 airK, airT; uniform float uWipe, uAsp;
+    uniform vec3 airSun, airBeam, airSky; uniform vec4 airK, airT; uniform float uWipe, uAsp, uCrack;
+    ${CRACK}
     varying vec3 vN, vW; varying vec2 vQ;
     float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
     float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -516,6 +519,14 @@ const glass = new ShaderMaterial({
         // 水膜：没刮到的地方略微发雾
         float film = since * airK.y * (0.05 + 0.06 * n(q * vec2(22.0, 5.0) + vec2(0.0, airT.x * 1.4)));
         c += sky * film; al = max(al, film);
+      }
+      if (uCrack > 0.12) {
+        // 裂纹：迎着光的断面发白
+        vec2 q = vec2(vQ.x * uAsp, vQ.y);
+        float k = crackAt((q - vec2(0.62 * uAsp, 0.58)) * 0.62, uCrack * 1.15);
+        if (uCrack > 0.5) k = max(k, crackAt((q - vec2(0.2 * uAsp, 0.34)) * 0.62, (uCrack - 0.4) * 1.2));
+        c = mix(c, vec3(0.7, 0.76, 0.8) * (airSky + airBeam * 0.25 + airT.z * 0.12), k * 0.7);
+        al = max(al, k * 0.6);
       }
       gl_FragColor = vec4(c, al);
       #include <tonemapping_fragment>
@@ -578,6 +589,8 @@ const v3 = () => new Vector3();
 /** 车里的一切：内饰、方向盘、仪表、导航、镜子和开车的人 */
 export class Cockpit {
   readonly group = new Group();
+  /** 风挡裂到什么程度 0..1 */
+  set crack(v: number) { crack.value = v; }
   private readonly plan: Plan;
   private readonly spin = new Group();
   private readonly dials: Dials;
