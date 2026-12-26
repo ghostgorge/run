@@ -82,7 +82,7 @@ export class FootCamera {
     const s = this.sweep(head, _b.set(rx, 0, rz).normalize(), out * Math.hypot(rx, rz));
     head.addScaledVector(_b, s);
     const want = v.back * (1 - this.zoom) + 1.85 * this.zoom + (w.speed > 5 ? 0.35 : 0);
-    let free = this.sweep(head, _b.set(-fx, -fy, -fz), want);
+    let free = this.clear(head, _b.set(-fx, -fy, -fz), want);
     // 身后只是矮东西：把镜头抬起来越过去
     let over = 0;
     if (free < 1.4 && this.height < 1.4) {
@@ -90,7 +90,7 @@ export class FootCamera {
       const up = this.sweep(head, UP, lift);
       if (up > lift - 0.05) {
         _c.copy(head).addScaledVector(UP, up);
-        const f = this.sweep(_c, _b, want);
+        const f = this.clear(_c, _b, want);
         if (f > free + 0.5) { over = up; free = f; }
       }
     }
@@ -159,6 +159,15 @@ export class FootCamera {
   }
   get aimK() { return this.zoom; }
   /** 小球扫一段，返回能走多远 */
+  /** 往后退的空当：除了墙，也不钻进停着的车里；开过去的车不理会，免得镜头乱跳 */
+  private clear(from: Vector3, dir: Vector3, max: number) {
+    const free = this.sweep(from, dir, max);
+    if (free < 0.3) return free;
+    const h = this.physics.world.castShape(from, _id, dir, _probe, 0, free, false, undefined, GROUPS.cars);
+    if (!h) return free;
+    const v = h.collider.parent()?.linvel();
+    return v && Math.hypot(v.x, v.z) < 3 ? Math.max(0.3, h.time_of_impact - 0.05) : free;
+  }
   private sweep(from: Vector3, dir: Vector3, max: number) {
     if (max < 0.01) return 0;
     const h = this.physics.world.castShape(from, _id, dir, _probe, 0, max, true, undefined, GROUPS.ray);

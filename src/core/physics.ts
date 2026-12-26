@@ -23,6 +23,8 @@ export const GROUPS = {
   ray: (0xffff << 16) | WORLD,
   /** 人的胶囊不参与碰撞求解（免得把车顶停），移动全靠查询 */
   person: PERSON << 16,
+  /** 只看车 */
+  cars: (0xffff << 16) | VEHICLE,
   /** 走路会被墙、车和立杆挡住 */
   walk: (0xffff << 16) | (WORLD | VEHICLE | PROP),
   /** 子弹 */

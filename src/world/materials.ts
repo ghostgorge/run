@@ -165,9 +165,9 @@ export function rooms(m: MeshStandardMaterial, kind: 'flat' | 'shop' | 'tower') 
           float curtain = ${shop ? '0.0' : 'step(texture2D(roughnessMap, vRoughnessMapUv).r, 0.8)'};
           totalEmissiveRadiance = mix(col, diffuseColor.rgb * (0.12 + lit * 0.6), curtain) * (1.0 - fr) * emissive.r;
           // 玻璃本身只有反射：按金属处理，反射率约两成
-          ${kind === 'tower' ? 'diffuseColor.rgb *= vec3(0.62, 0.72, 0.82);' : 'metalnessFactor = 1.0; diffuseColor.rgb = mix(vec3(0.17, 0.21, 0.26), diffuseColor.rgb * 0.5, curtain);'}
+          ${kind === 'tower' ? 'diffuseColor.rgb *= vec3(0.62, 0.72, 0.82); totalEmissiveRadiance += vec3(0.03, 0.045, 0.058) * (0.5 - 0.5 * vd.y);' : 'metalnessFactor = 1.0; diffuseColor.rgb = mix(vec3(0.17, 0.21, 0.26), diffuseColor.rgb * 0.5, curtain);'}
           glassK = 1.0;
-        } else totalEmissiveRadiance *= glowTex;`)
+        } else totalEmissiveRadiance *= ${shop ? 'glowTex' : '0.0'};`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (texture2D(roughnessMap, vRoughnessMapUv).r > 0.5) normal = normalize(mix(nonPerturbedNormal, normal, 0.18));');
   }, `rooms${kind}`);
   m.emissive = new Color(0xffffff);

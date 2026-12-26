@@ -84,7 +84,7 @@ function skyMaterial() {
 /** 远山：两圈真正起伏的山体，按受光面着色，再随距离融进天边 */
 function farMountains() {
   const group = new Group();
-  for (const [r0, r1, h0, h1, seed, na, nr, haze] of [[1240, 2050, 30, 290, 3, 260, 16, 0.42], [2100, 3300, 160, 640, 9, 220, 12, 0.7]] as const) {
+  for (const [r0, r1, h0, h1, seed, na, nr, haze] of [[1240, 2050, 30, 290, 3, 520, 26, 0.34], [2100, 3300, 160, 640, 9, 220, 12, 0.7]] as const) {
     const pos: number[] = [];
     const col: number[] = [];
     const idx: number[] = [];
@@ -113,11 +113,13 @@ function farMountains() {
       const l = Math.hypot(nx, 1, nz);
       const sun = Math.max(0, (nx * SUN_DIR.x + SUN_DIR.y + nz * SUN_DIR.z) / l);
       const n = noise2(ca * r / 60 + 40, sa * r / 60 + 40);
-      c.copy(forest).lerp(dry, smoothstep(0.35, 0.8, n) * 0.7).lerp(rock, smoothstep(0.75, 1.15, Math.hypot(da, dr)) * 0.75);
-      c.r *= 0.42 + sun * 2.2; c.g *= 0.46 + sun * 1.75; c.b *= 0.62 + sun * 1.15;
+      c.copy(forest).lerp(dry, smoothstep(0.35, 0.8, n) * 0.4).lerp(rock, smoothstep(0.75, 1.15, Math.hypot(da, dr)) * 0.75);
+      // 林子深浅不一
+      c.multiplyScalar(0.78 + 0.44 * noise2(ca * r / 19 + 9, sa * r / 19 + 9));
+      c.r *= 0.42 + sun * 1.75; c.g *= 0.46 + sun * 1.75; c.b *= 0.62 + sun * 1.2;
       // 背光方向的山更蓝，朝太阳的山融进金色里
       const side = (ca * SUN_DIR.x + sa * SUN_DIR.z) / Math.hypot(SUN_DIR.x, SUN_DIR.z);
-      f.copy(cool).lerp(HAZE, smoothstep(-0.7, 0.8, side));
+      f.copy(cool).lerp(HAZE, smoothstep(-0.6, 0.95, side) * 0.7);
       c.lerp(f, clamp01(haze + 0.24 * smoothstep(120, -20, y)));
       pos.push(ca * r, y, sa * r);
       col.push(c.r, c.g, c.b);
@@ -220,7 +222,7 @@ export class Environment {
     this.sky.material.uniforms.uDisc.value = 1;
 
     scene.add(this.sky, farMountains());
-    scene.fog = new FogExp2(HAZE, 0.00078);
+    scene.fog = new FogExp2(HAZE.clone().lerp(new Color(0xa9bcc0), 0.55).getHex(), 0.00072);
 
     this.sun.position.copy(SUN_DIR);
     this.sun.castShadow = true;

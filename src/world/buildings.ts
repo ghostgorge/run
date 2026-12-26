@@ -1,4 +1,4 @@
-import { Batcher, type BoxCollider, type CylCollider, type RGB, rgb, yawQuat } from '../core/geo';
+import { Batcher, type BoxCollider, type CylCollider, type Geo, type RGB, rgb, yawQuat } from '../core/geo';
 import { makeRng, pick, range, type Rng, smoothstep } from '../core/math';
 import { CITY_Y, riverX } from './layout';
 import { type Road, type RoadNetwork, rightOf } from './network';
@@ -488,11 +488,22 @@ function oldTown(b: Builder, y: number, len: number): Lot {
       g.quad(p(w / 2, SHOP_H - 0.24, d / 2 + 1.1), p(-w / 2, SHOP_H - 0.24, d / 2 + 1.1), p(-w / 2, SHOP_H + 0.31, d / 2), p(w / 2, SHOP_H + 0.31, d / 2), undefined, [0.03, 0.025, 0.02]);
       if (r() < 0.5) {
         const lamp = b.batch.get('lantern', x, z);
-        for (const k of [-0.36, 0.36]) { const q = p(w * k, SHOP_H - 1.05, d / 2 + 0.85); lamp.cyl(q[0], q[1], q[2], 0.26, 0.26, 0.55, 8, [1, 1, 1]); }
+        for (const k of [-0.36, 0.36]) { lanternAt(lamp, b.batch.get('prop', x, z), p(w * k, SHOP_H - 1.0, d / 2 + 0.85)); }
       }
       b.collide(x, y, z, w, h + d * 0.15, d, yaw);
     },
   };
+}
+
+/** 一盏圆灯笼：鼓形灯身、上下金盖、挂绳和流苏 */
+function lanternAt(lamp: Geo, trim: Geo, [x, y, z]: V3) {
+  const ring = [0.13, 0.225, 0.275, 0.275, 0.225, 0.13];
+  for (let i = 0; i < 5; i++) lamp.cyl(x, y + i * 0.1, z, ring[i], ring[i + 1], 0.1, 10, i === 2 ? [1, 1, 1] : [0.86, 0.86, 0.86]);
+  const gold: V3 = [0.72, 0.45, 0.1];
+  trim.cyl(x, y - 0.05, z, 0.12, 0.14, 0.06, 8, gold);
+  trim.cyl(x, y + 0.49, z, 0.14, 0.12, 0.06, 8, gold);
+  trim.cyl(x, y + 0.55, z, 0.012, 0.012, 0.5, 4, [0.1, 0.08, 0.06]);
+  trim.cyl(x, y - 0.3, z, 0.045, 0.02, 0.25, 6, [0.6, 0.06, 0.03]);
 }
 
 function cottage(b: Builder, terrain: Terrain): Lot {

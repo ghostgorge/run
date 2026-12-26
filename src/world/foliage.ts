@@ -151,30 +151,37 @@ export function treeGeometry(type: TreeType, lod: number, variant = 0): BufferGe
     }
   } else if (type === 'pine') {
     const bark = t(0x5f4836);
-    const lo = t(0x274a26); const hi = t(0x74994f);
+    const lo = t(0x31582d); const hi = t(0x8bb060);
     trunk(g, [0, 0, 0], [0, lod ? 3 : 8.2, 0], 0.24, 0.05, lod ? 4 : 7, bark);
-    const tiers = lod ? 5 : 9;
+    // 枝条一层层错开，先平伸再下垂；越往上越短越翘
+    const tiers = lod ? 7 : 15;
     for (let k = 0; k < tiers; k++) {
       const f = k / (tiers - 1);
-      const y = lerp(1.7, 8, f ** 0.92);
-      const rad = lerp(2.25, 0.35, f ** 0.85);
-      const n = Math.max(4, Math.round(lerp(lod ? 6 : 10, 4, f)));
+      const y = lerp(1.45, 8.05, f ** 0.94);
+      const rad = lerp(2.3, 0.42, f ** 0.8) * (k % 2 ? 0.88 : 1);
+      const n = Math.max(4, Math.round(lerp(lod ? 6 : 10, lod ? 4 : 5, f)));
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * 6.283 + k * 0.7 + r() * 0.3;
+        const a = (i / n) * 6.283 + k * 0.83 + r() * 0.4;
         const ca = Math.cos(a); const sa = Math.sin(a);
-        const l = rad * range(r, 0.85, 1.12);
-        const w = l * (lod ? 0.72 : 0.5) + 0.1;
-        const droop = l * 0.4;
-        const kk = f * 0.6 + 0.2 + 0.2 * clamp01(ca * SUN_DIR.x + sa * SUN_DIR.z);
-        const c0: RGB = [lo[0] * 0.8, lo[1] * 0.8, lo[2] * 0.8];
+        const l = rad * range(r, 0.82, 1.14);
+        const w = l * (lod ? 0.72 : 0.46) + 0.14;
+        const dy = range(r, -0.12, 0.12);
+        const lift = lerp(0.1, 0.5, f) * l;
+        const droop = l * lerp(0.44, 0.1, f);
+        const kk = clamp01(f * 0.5 + 0.22 + 0.32 * (ca * SUN_DIR.x + sa * SUN_DIR.z) + range(r, -0.08, 0.08));
+        const c0: RGB = [lo[0] * 0.62, lo[1] * 0.62, lo[2] * 0.62];
         const c1: RGB = [lerp(lo[0], hi[0], kk), lerp(lo[1], hi[1], kk), lerp(lo[2], hi[2], kk)];
+        const cm: RGB = [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2, (c0[2] + c1[2]) / 2];
         const i0 = g.count;
-        const put = (d: number, s: number, dy: number, u: number, v: number, c: RGB) => g.v(ca * d - sa * s, y + dy, sa * d + ca * s, ca * 0.62, 0.72, sa * 0.62, u, v, c);
-        put(0.02, -w * 0.45, 0.3, 0.52, 0.02, c0); put(0.02, w * 0.45, 0.3, 0.98, 0.02, c0); put(l, w, -droop, 0.98, 0.98, c1); put(l, -w, -droop, 0.52, 0.98, c1);
-        g.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+        const put = (d: number, s: number, h: number, u: number, v: number, c: RGB) => g.v(ca * d - sa * s, y + dy + h, sa * d + ca * s, ca * 0.62, 0.72, sa * 0.62, u, v, c);
+        put(0.02, -w * 0.42, 0.16, 0.52, 0.02, c0); put(0.02, w * 0.42, 0.16, 0.98, 0.02, c0);
+        put(l * 0.55, w * 0.8, 0.1 + lift * 0.5, 0.98, 0.52, cm); put(l * 0.55, -w * 0.8, 0.1 + lift * 0.5, 0.52, 0.52, cm);
+        put(l, w, lift - droop, 0.98, 0.98, c1); put(l, -w, lift - droop, 0.52, 0.98, c1);
+        g.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 3, i0 + 2, i0 + 4, i0 + 3, i0 + 4, i0 + 5);
       }
     }
-    core(g, 0, 4, 0, 0.75, 3.6, t(0x1b3018, 0.8));
+    // 靠近树干的枝叶影子，只有细细一柱，不会露在外面
+    trunk(g, [0, 1.7, 0], [0, 7.6, 0], lod ? 0.6 : 0.42, 0.06, lod ? 5 : 7, t(0x1f3a1c, 0.85));
   } else {
     const lo = t(0x466c2d); const hi = t(0xa6c457);
     clump(g, r, 0, 0.55, 0, 0.86, 0.78, lod ? 12 : 26, lod ? 1.05 : 0.72, lo, hi, 0, 1.3);
@@ -299,7 +306,7 @@ export class Grass {
           vec4 blade = texture2D(map, vMapUv);
           vec2 tx = vMapUv * vec2(512.0, 256.0);
           blade.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx))))) * 0.35;
-          diffuseColor *= vec4(sqrt(blade.rgb) * mix(0.85, 1.45, vMapUv.y), clamp(blade.a, 0.0, 1.0));`);
+          diffuseColor *= vec4(sqrt(blade.rgb) * mix(1.25, 2.1, vMapUv.y), clamp(blade.a, 0.0, 1.0));`);
     };
     this.mesh = new InstancedMesh(tuft(), mat, cells * cells * per);
     this.mesh.frustumCulled = false;
@@ -346,7 +353,7 @@ export class Grass {
       this.mesh.setMatrixAt(id, _m);
       const p = (v * n + u) * 3;
       const j = range(r, 0.84, 1.12);
-      const w0 = range(r, -0.05, 0.09);
+      const w0 = range(r, -0.06, 0.04);
       _c.setRGB((tone[p] / 255) * (j + w0), (tone[p + 1] / 255) * j, (tone[p + 2] / 255) * (j - 0.1), 'srgb');
       this.mesh.setColorAt(id, _c);
     }

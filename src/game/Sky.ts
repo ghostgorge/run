@@ -216,7 +216,7 @@ export class Sky {
       this.point(this.press, me);
       // 小窗里抬高一点取景，标题不挡人
       this.live.camera.aspect = this.full ? innerWidth / innerHeight : 16 / 9;
-      if (this.state === 'on') this.live.frame(dt, this.eye.setY(this.eye.y - 0.3), me, g.me.vel, this.onCam, this.full ? 1 : g.me.onFoot ? 0.5 : 0.72);
+      if (this.state === 'on') this.live.frame(dt, this.eye.setY(this.eye.y - 0.3), me, g.me.vel, this.onCam, this.full ? (g.me.onFoot ? 0.62 : 1) : g.me.onFoot ? 0.5 : 0.72);
     }
     if (this.airing) {
       this.desk.update(dt, this.facts());
