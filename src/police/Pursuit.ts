@@ -1,3 +1,4 @@
+import { t } from '../core/lang';
 import { Vector3 } from 'three';
 import { AirUnit } from '../air/AirUnit';
 import type { Obstacle } from '../ai/Driver';
@@ -109,7 +110,7 @@ export class Pursuit {
       on.stars(now, before);
     };
     w.onLost = () => { on.lost(); this.say(pick(this.rand, ['dLost1', 'dLost2'])); };
-    w.onSpotted = () => { this.trail.clear(); on.spotted(); const c = pick(this.rand, ['uSpot1', 'uSpot2'] as const); on.radio(`${caption(c)}${this.road ? `在${this.road}。` : ''}`, c); };
+    w.onSpotted = () => { this.trail.clear(); on.spotted(); const c = pick(this.rand, ['uSpot1', 'uSpot2'] as const); on.radio(caption(c) + (this.road ? t('在{0}。', t(this.road)) : ''), c); };
     w.onClear = () => { on.escaped({ ...w.stats }); this.dismiss(); this.say('dClear'); };
   }
 
@@ -364,7 +365,7 @@ export class Pursuit {
     }
     if ((this.radioTimer -= dt) <= 0) {
       this.radioTimer = 13 + this.rand() * 7;
-      if (wanted.state === 'chase' && this.seen && this.known && !this.air.sees && player.vel.length() > (player.onFoot ? 3 : 6)) { const dir = heading(player.vel.x, player.vel.z); this.on.radio(`指挥中心：${this.suspect}${this.road ? `沿${this.road}` : ''}向${dir}逃窜。`, { road: this.road, dir }); }
+      if (wanted.state === 'chase' && this.seen && this.known && !this.air.sees && player.vel.length() > (player.onFoot ? 3 : 6)) { const dir = heading(player.vel.x, player.vel.z); this.on.radio(this.road ? t('指挥中心：{0}沿{1}向{2}逃窜。', this.suspect, t(this.road), t(dir)) : t('指挥中心：{0}向{1}逃窜。', this.suspect, t(dir)), { road: this.road, dir }); }
     }
   }
   private drop(u: PoliceUnit) {
@@ -499,7 +500,7 @@ export class Pursuit {
     this.garrison(b);
     const road = plan.road.name;
     const cue = ({ check: 'dCheck', spikes: 'uSpikes', wall: 'dWall', fortress: 'sWall' } as const)[kind];
-    this.on.radio(caption(cue).replace('：', `：${road}，`), cue);
+    this.on.radio(caption(cue, road), cue);
     return true;
   }
 }

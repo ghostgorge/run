@@ -1,3 +1,5 @@
+import { t } from '../core/lang';
+
 /** 谁在说话 */
 export type Cast = 'anchor' | 'dispatch' | 'unit' | 'swat' | 'pilot' | 'copA' | 'copB' | 'woman' | 'man';
 
@@ -131,6 +133,6 @@ export const words = (c: Clip) => SCRIPT[c][1].replace(/\[[^\]]*\]\s*/g, '');
 export type Cue = Clip | { road: string; dir: string };
 const CALLSIGN: Partial<Record<Cast, string>> = { dispatch: '指挥中心', unit: '巡逻单位', swat: '特警指挥', pilot: '空警一号' };
 /** 电台字幕：“指挥中心：……” */
-export const caption = (c: Clip) => `${CALLSIGN[SCRIPT[c][0]] ?? ''}：${words(c)}`;
+export const caption = (c: Clip, road = '') => t('{0}：{1}', t(CALLSIGN[SCRIPT[c][0]] ?? ''), (road ? t('{0}，', t(road)) : '') + t(words(c)));
 /** 要抢话的电台消息 */
 export const URGENT: ReadonlySet<Clip> = new Set<Clip>(['dStar2', 'dStar3', 'dStar4', 'dStar5', 'dLost1', 'dLost2', 'uSpot1', 'uSpot2', 'pHit', 'uDown', 'uThrough']);

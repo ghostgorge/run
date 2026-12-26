@@ -1,3 +1,4 @@
+import { t } from '../core/lang';
 import { Group, Vector3 } from 'three';
 import { FootCamera } from '../camera/FootCamera';
 import { type Hit, scatter, trace } from '../combat/Ballistics';
@@ -67,7 +68,7 @@ export class Street {
   constructor(private readonly g: Game) {
     this.player = new Player(g.physics, {
       shoot: (w, from, dir, spread) => this.fire(w, from, dir, spread),
-      empty: () => { g.audio.click(); g.ui.toast('没子弹了，去捡警察掉的枪'); },
+      empty: () => { g.audio.click(); g.ui.toast(t('没子弹了，去捡警察掉的枪')); },
       reload: (start) => g.audio.reload(start),
       step: (k) => g.audio.footstep(k),
       hurt: (n, from) => {
@@ -226,7 +227,7 @@ export class Street {
     const { car } = g;
     const v = car.vel.length();
     const p = this.exitSpot(car, [1, -1]);
-    if (!p) { g.ui.toast('这里开不了车门'); return; }
+    if (!p) { g.ui.toast(t('这里开不了车门')); return; }
     const yaw = Math.atan2(car.fwd.x, car.fwd.z);
     player.place(p.x, p.y, p.z, v > 5 ? Math.atan2(car.vel.x, car.vel.z) : yaw);
     this.arrive(g.rig.heading, 0.45);
@@ -264,9 +265,9 @@ export class Street {
     const { player, g } = this;
     if (player.dead) return;
     if (a === 'jump') { if (!this.boarding) player.jump(this.input); } else if (a === 'crouch') player.crouch();
-    else if (a === 'cover') { if (!player.hug(this.cam.yaw)) g.ui.toast('身边没有能躲的东西'); } else if (a === 'reset') player.reload();
+    else if (a === 'cover') { if (!player.hug(this.cam.yaw)) g.ui.toast(t('身边没有能躲的东西')); } else if (a === 'reset') player.reload();
     else if (a === 'shove') player.shoveOff();
-    else if (a === 'view') g.ui.toast(`视角：${this.cam.cycle()}`);
+    else if (a === 'view') g.ui.toast(t('视角：{0}', t(this.cam.cycle())));
     else if (a === 'nextGun' || a === 'prevGun') this.gunUp(player.arsenal.next(a === 'nextGun' ? 1 : -1));
     else if (a === 'star1' || a === 'star2' || a === 'star3') this.gunUp(player.arsenal.select((['pistol', 'smg', 'shotgun'] as const)[Number(a[4]) - 1]));
   }
@@ -391,7 +392,7 @@ export class Street {
           const glass = h.at.y - g.car.pos.y > 0.9;
           g.car.damage.shot(1.3, glass);
           if (glass) g.fx.glass(h.at, g.car.vel, 6);
-          if (this.tire(g.car, h.at, 0.3)) g.ui.alert('爆胎', '轮胎被打穿，车会跑偏');
+          if (this.tire(g.car, h.at, 0.3)) g.ui.alert(t('爆胎'), t('轮胎被打穿，车会跑偏'));
           else if (Math.random() < 0.3) player.hurt(r.hurt * 0.7, o.pos);
         }
       }
@@ -417,7 +418,7 @@ export class Street {
         g.audio.impact('metal', 1);
         g.rig.bump(0.25);
         // 打轮胎；打不中轮胎就可能伤到人
-        if (Math.random() < 0.55 && this.nearest(g.car, h.at)) g.ui.alert('爆胎', '狙击手打穿了轮胎，按 R 之前先甩开他们');
+        if (Math.random() < 0.55 && this.nearest(g.car, h.at)) g.ui.alert(t('爆胎'), t('狙击手打穿了轮胎，按 R 之前先甩开他们'));
         else if (Math.random() < 0.5) player.hurt(16, from);
       }
     }
@@ -478,7 +479,7 @@ export class Street {
       if (!player.arsenal.give(d.weapon, d.rounds)) continue;
       g.pursuit.squad.drops.splice(g.pursuit.squad.drops.indexOf(d), 1);
       const w = WEAPONS[d.weapon];
-      g.ui.toast(had ? `${w.name}子弹 +${d.rounds}` : `捡到${w.name}，滚轮切换`);
+      g.ui.toast(had ? t('{0}子弹 +{1}', t(w.name), d.rounds) : t('捡到{0}，滚轮切换', t(w.name)));
       g.audio.reload(false);
       if (!had && w.damage * w.pellets * w.rate > player.arsenal.weapon.damage * player.arsenal.weapon.pellets * player.arsenal.weapon.rate) player.arsenal.select(d.weapon);
     }
@@ -586,19 +587,19 @@ export class Street {
     ui.gun(a.weapon.name, a.mag, a.spare, a.reloading > 0);
     ui.aim(player.raise > 0.3 || player.aiming, a.weapon.spread * (player.aiming ? 1 : 2.2) * (1 + w.speed * 0.22) + a.bloom, this.hot);
     const stars = pursuit.wanted.stars;
-    ui.stealth(stars && pursuit.wanted.state === 'search' ? pursuit.notice : null, player.hidden ? '藏在树丛里' : player.blended ? '混在路人里' : w.swimming ? '在水里' : player.cover && player.exposure < 0.6 ? '躲在掩体后' : w.crouch > 0.5 ? '压低身子' : '');
+    ui.stealth(stars && pursuit.wanted.state === 'search' ? pursuit.notice : null, player.hidden ? t('藏在树丛里') : player.blended ? t('混在路人里') : w.swimming ? t('在水里') : player.cover && player.exposure < 0.6 ? t('躲在掩体后') : w.crouch > 0.5 ? t('压低身子') : '');
     if ((this.promptTimer -= dt) > 0) return;
     this.promptTimer = 0.12;
     if (this.boarding || player.dead || w.down > 0 || (player.aiming && !pursuit.grabs)) { ui.prompt(null); return; }
-    if (pursuit.grabs) { ui.prompt('E', '推开警察'); return; }
-    const t = this.reach();
-    if (t) { ui.prompt('F', t.kind === 'own' || t.kind === 'left' ? '上车' : t.kind === 'police' ? `开走${VARIANTS[t.u.variant].name}` : t.kind === 'traffic' ? `抢这辆${t.c.spec.kind}` : `偷这辆${t.c.spec.kind}`); return; }
-    if (player.cover) { ui.prompt('Q', '离开掩体'); return; }
-    if (stars && w.crouch < 0.5 && player.hideouts(w.pos.x, w.pos.z)) { ui.prompt('C', '蹲进树丛躲起来'); return; }
+    if (pursuit.grabs) { ui.prompt('E', t('推开警察')); return; }
+    const near = this.reach();
+    if (near) { ui.prompt('F', near.kind === 'own' || near.kind === 'left' ? t('上车') : near.kind === 'police' ? t('开走{0}', t(VARIANTS[near.u.variant].name)) : near.kind === 'traffic' ? t('抢这辆{0}', t(near.c.spec.kind)) : t('偷这辆{0}', t(near.c.spec.kind))); return; }
+    if (player.cover) { ui.prompt('Q', t('离开掩体')); return; }
+    if (stars && w.crouch < 0.5 && player.hideouts(w.pos.x, w.pos.z)) { ui.prompt('C', t('蹲进树丛躲起来')); return; }
     if (stars && pursuit.wanted.state === 'chase' && !w.swimming) {
       this.fleeing += 0.12;
       if (Math.floor(this.fleeing / 0.12) % 3 === 0) this.nearCover = !!findCover(g.physics, player.pos, this.cam.yaw, 1.3);
-      if (this.nearCover && pursuit.squad.active.some((o) => o.hot || o.duty === 'fight')) { ui.prompt('Q', '躲到掩体后'); return; }
+      if (this.nearCover && pursuit.squad.active.some((o) => o.hot || o.duty === 'fight')) { ui.prompt('Q', t('躲到掩体后')); return; }
     }
     ui.prompt(null);
   }

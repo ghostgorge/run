@@ -1,3 +1,4 @@
+import { WIRES } from '../world/wires';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { clamp, damp, dampAngle, wrapAngle } from '../core/math';
 import type { Physics } from '../core/physics';
@@ -43,8 +44,16 @@ export class Chopper {
     this.pose();
     this.q0.copy(this.q1);
   }
-  /** 地面、楼顶、树梢的高度 */
-  roof(x: number, z: number) { return this.physics.groundY(clamp(x, -EDGE, EDGE), 380, clamp(z, -EDGE, EDGE)) ?? 0; }
+  /** 地面、楼顶、树梢、斜拉索的高度 */
+  roof(x: number, z: number) {
+    let top = this.physics.groundY(clamp(x, -EDGE, EDGE), 380, clamp(z, -EDGE, EDGE)) ?? 0;
+    for (const w of WIRES) {
+      const dx = x - w.x; const dz = z - w.z;
+      const along = Math.abs(dx * w.tx + dz * w.tz);
+      if (along < w.span && Math.abs(dx * w.tz - dz * w.tx) < w.half) top = Math.max(top, w.top - (w.top - w.deck) * (along / w.span));
+    }
+    return top;
+  }
   private survey() {
     let top = -99;
     for (const t of [0, 0.5, 1.2, 2.2, 3.4]) {

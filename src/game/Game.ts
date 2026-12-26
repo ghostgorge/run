@@ -1,3 +1,4 @@
+import { t } from '../core/lang';
 import { ACESFilmicToneMapping, Frustum, Matrix4, PCFShadowMap, type PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 import { LaneGraph } from '../ai/LaneGraph';
 import { CameraRig } from '../camera/CameraRig';
@@ -174,7 +175,7 @@ export class Game {
     await this.world.build((p, l) => this.ui.progress(p, l));
     this.scene.add(this.world.group, this.fx.group);
     this.world.setAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
-    this.ui.progress(0.82, '装上物理');
+    this.ui.progress(0.82, t('装上物理'));
     await new Promise((r) => setTimeout(r, 0));
     this.physics = await Physics.create();
     const c = this.world.colliders;
@@ -227,8 +228,8 @@ export class Game {
     // 先把人雕好，免得出场时卡一下
     const cast = [PLAYER, ...Object.values(POLICE).flat(), ...CIVIL];
     let made = 0;
-    for (const _ of warmFigures(cast)) if (++made % 4 === 0) { this.ui.progress(0.84 + (0.1 * made) / (cast.length * 2), '叫人就位'); await new Promise((r) => setTimeout(r, 0)); }
-    this.ui.progress(0.95, '编译画面');
+    for (const _ of warmFigures(cast)) if (++made % 4 === 0) { this.ui.progress(0.84 + (0.1 * made) / (cast.length * 2), t('叫人就位')); await new Promise((r) => setTimeout(r, 0)); }
+    this.ui.progress(0.95, t('编译画面'));
     await new Promise((r) => setTimeout(r, 0));
     const base = drawBaseMap(this.world);
     { const g = base.getContext('2d')!; for (const b of this.bays.bays) bayIcon(g, toMap(b.x), toMap(b.z), 13); }
@@ -273,7 +274,7 @@ export class Game {
         if (now > before) {
           this.ui.starPop();
           this.audio.alert(true);
-          this.ui.alert(`${now} 星`, RESPONSE[now].title);
+          this.ui.alert(t('{0} 星', now), t(RESPONSE[now].title));
           if (now > 1) this.sky.beat('stars');
           const c = (['dStar1', 'dStar2', 'dStar3', 'dStar4', 'dStar5'] as const)[now - 1];
           this.radio(caption(c), c);
@@ -281,7 +282,7 @@ export class Game {
       },
       lost: () => this.sky.beat('lost'),
       spotted: () => { this.audio.alert(true); this.sky.beat('found'); },
-      escaped: (s) => { this.sky.beat('escaped'); this.audio.alert(false); this.ui.banner('甩掉了', Ui.summary(s) + (this.car.flats && !this.street.on ? '。按 R 换轮胎、修车' : '')); },
+      escaped: (s) => { this.sky.beat('escaped'); this.audio.alert(false); this.ui.banner(t('甩掉了'), Ui.summary(s) + (this.car.flats && !this.street.on ? t('。按 R 换轮胎、修车') : '')); },
       busted: () => this.fail(true),
       snipe: (from, dir) => this.street.snipe(from, dir),
       sky: (t, c) => { this.radio(t, c); if (c === 'dAir') this.sky.beat('air'); },
@@ -291,14 +292,14 @@ export class Game {
         this.audio.thud(near * Math.min(1, v / 14));
         if (!this.street.on && Math.hypot(box.x - this.car.pos.x, box.z - this.car.pos.z) < 1) { this.rig.bump(0.2); this.pursuit.crime('hurtPolice', this.car, 1.6); if (v > 13 && this.pursuit.wound(o, v * 4, this.car.fwd, this.car)) this.fx.puff(o.pos, 0.5); }
       },
-      popped: (n) => { this.sky.beat('popped'); this.audio.pop(); this.rig.bump(0.35); this.input.rumble(0.8, 0.6, 260); this.ui.alert('爆胎', n > 1 ? `${n} 个轮胎被地刺扎破，车会跑偏、跑不快` : '一个轮胎被地刺扎破'); },
+      popped: (n) => { this.sky.beat('popped'); this.audio.pop(); this.rig.bump(0.35); this.input.rumble(0.8, 0.6, 260); this.ui.alert(t('爆胎'), n > 1 ? t('{0} 个轮胎被地刺扎破，车会跑偏、跑不快', n) : t('一个轮胎被地刺扎破')); },
       unitHit: (u, k) => {
         const near = Math.max(0, 1 - u.car.pos.distanceTo(this.me.pos) / 90);
         if (k > 3 && near > 0) { this.audio.crash(k * near * near); this.fx.sparks(_v.copy(u.car.pos).addScaledVector(u.car.up, 0.5).addScaledVector(u.car.impactDir, -0.9), u.car.vel, k); }
       },
       unitWrecked: (u) => { if (u.dist < 120) { this.sky.beat('wreck'); this.radio(caption('uWreck'), 'uWreck'); } this.fx.shards(_v.copy(u.car.pos).setY(u.car.pos.y + 0.8), u.car.vel, [0.1, 0.1, 0.11], 14); },
       ranBlock: () => { this.sky.beat('runBlock'); this.radio(caption('uThrough'), 'uThrough'); },
-      block: (k) => { this.sky.beat(k); this.ui.alert(`前方${BLOCK_NAME[k]}`, { check: '从缺口冲过去，或者绕道', spikes: '靠边躲开，压上去会爆胎', wall: '撞开缝隙，或者绕道', fortress: '装甲车封路，最好掉头' }[k]); this.audio.tick(true); },
+      block: (k) => { this.sky.beat(k); this.ui.alert(t('前方{0}', t(BLOCK_NAME[k])), { check: t('从缺口冲过去，或者绕道'), spikes: t('靠边躲开，压上去会爆胎'), wall: t('撞开缝隙，或者绕道'), fortress: t('装甲车封路，最好掉头') }[k]); this.audio.tick(true); },
     }, see);
   }
   private bustedTime = 0;
@@ -356,9 +357,9 @@ export class Game {
   }
   /** 电台里怎么称呼玩家 */
   describe() {
-    if (this.street.on) return '一名穿红夹克的人';
+    if (this.street.on) return t('一名穿红夹克的人');
     const { spec } = this.car;
-    return `一辆${this.ride.siren ? '被抢的' : colorName(this.ride.color)}${spec.bike ? '摩托' : spec.kind}`;
+    return t('一辆{0}{1}', this.ride.siren ? t('被抢的') : t(colorName(this.ride.color)), t(spec.kind));
   }
   /** 重新铺满车流；选车时避开玩家停的那条车道 */
   private restock() {
@@ -434,9 +435,9 @@ export class Game {
         if (this.mode === 'drive') this.openMap(); else if (this.mode === 'map') this.resume();
       } else if (this.mode === 'pause' && a === 'confirm') this.resume();
       else if (this.mode === 'drive') {
-        if (a === 'live') this.sky.toggle(); else if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(`视角：${this.rig.cycle()}`);
+        if (a === 'live') this.sky.toggle(); else if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(t('视角：{0}', t(this.rig.cycle())));
         else if (a === 'reset') this.recover();
-        else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? '警笛开' : '警笛关', 900); } } else if (a === 'lights') { this.view.lights = !this.view.lit; this.audio.tick(); if (COND.dark > 0.5) this.ui.toast(this.view.lights ? '车灯开' : '关了车灯，警察更难发现你', 1500); }
+        else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? t('警笛开') : t('警笛关'), 900); } } else if (a === 'lights') { this.view.lights = !this.view.lit; this.audio.tick(); if (COND.dark > 0.5) this.ui.toast(this.view.lights ? t('车灯开') : t('关了车灯，警察更难发现你'), 1500); }
       }
     });
   }
@@ -551,8 +552,8 @@ export class Game {
     return this.world.net.query(p.x, p.z, 16).some((h) => { const s = h.road.samples[h.index]; return !s.bridge && h.y - p.y > 1.2 && h.dist - Math.abs(h.lateral) < 0.5 && h.lateral > s.clipL + 0.5 && h.lateral < s.clipR - 0.5 && this.world.terrain.height(p.x, p.z) < h.y - 1; });
   }
   recover(forced = false) {
-    if (this.street.on && this.pursuit.wanted.stars) { this.ui.toast('被追捕时，得自己找车'); return; }
-    if (!forced && this.pursuit.wanted.stars && this.car.vel.length() > 4) { this.ui.toast('被追捕时，先停下来才能回到路上'); return; }
+    if (this.street.on && this.pursuit.wanted.stars) { this.ui.toast(t('被追捕时，得自己找车')); return; }
+    if (!forced && this.pursuit.wanted.stars && this.car.vel.length() > 4) { this.ui.toast(t('被追捕时，先停下来才能回到路上')); return; }
     this.cut(() => {
       const { net } = this.world;
       const p = this.me.pos.clone();
@@ -613,7 +614,7 @@ export class Game {
     saveSettings();
     this.applySettings();
     this.ui.showQuality();
-    this.ui.toast(`有点卡，画质已调到“${settings.quality === 'low' ? '低' : '中'}”，可以在暂停菜单里改`);
+    this.ui.toast(t('有点卡，画质已调到“{0}”，可以在暂停菜单里改', settings.quality === 'low' ? t('低') : t('中')));
   }
 
   // ───────── 主循环 ─────────
@@ -825,7 +826,7 @@ export class Game {
     const { damage } = car;
     const worth = !damage.dead && damage.fire <= 0 && (damage.hp < 99 || damage.dents.any || car.flats > 0 || pursuit.wanted.stars > 0);
     const r = bays.step(car, STEP_DT, pursuit.wanted.stars > 0 && pursuit.watched, worth);
-    if (r === 'seen') { if (this.time > this.nagged) { this.nagged = this.time + 5; ui.toast('警察正盯着你，先甩开再来修车', 2400); } }
+    if (r === 'seen') { if (this.time > this.nagged) { this.nagged = this.time + 5; ui.toast(t('警察正盯着你，先甩开再来修车'), 2400); } }
     if (r === 'done') {
       const { ride } = this;
       car.repair();
@@ -834,11 +835,11 @@ export class Game {
       const list = ride.car.spec.colors.filter((c) => c !== ride.color);
       if (list.length && !ride.view.model.beacon) { ride.color = list[Math.floor(Math.random() * list.length)]; ride.view.model.setColor(ride.color); }
       const known = pursuit.wanted.stars > 0 && !pursuit.repainted(car);
-      ui.banner('修好了', pursuit.wanted.stars && !known && !ride.view.model.beacon ? '车身换了颜色，警察一时认不出来' : '车况恢复如新');
+      ui.banner(t('修好了'), pursuit.wanted.stars && !known && !ride.view.model.beacon ? t('车身换了颜色，警察一时认不出来') : t('车况恢复如新'));
     }
     ui.fixing(r === 'fixing' ? bays.progress : 0);
     // 头一回撞得不轻，告诉玩家去哪儿修
-    if (!this.told && damage.hp < 55 && damage.fire <= 0 && !damage.dead) { this.told = true; ui.toast('车况不好了，开到地图上有扳手的地方能修，还会换个颜色', 4200); }
+    if (!this.told && damage.hp < 55 && damage.fire <= 0 && !damage.dead) { this.told = true; ui.toast(t('车况不好了，开到地图上有扳手的地方能修，还会换个颜色'), 4200); }
   }
   private nagged = 0;
   private told = false;
@@ -854,20 +855,20 @@ export class Game {
       this.audio.splash();
       this.sky.beat('water');
       this.fx.splash(p, car.vel.length());
-      this.ui.toast('车掉进水里了');
+      this.ui.toast(t('车掉进水里了'));
     } else if (this.sinking > 0) {
       this.sinking += STEP_DT;
       car.body.setLinearDamping(2.4);
       if (this.sinking > 1.3 && !this.busy) {
         if (waterAt(p.x, p.z) === null) this.recover(true);
-        else { this.sinking = 0; this.street.swimOut(); this.ui.toast('车沉了，先游上岸', 2600); }
+        else { this.sinking = 0; this.street.swimOut(); this.ui.toast(t('车沉了，先游上岸'), 2600); }
         return;
       }
     }
     if (car.up.y < 0.35 && car.vel.length() < 2.5) {
       this.stuck += STEP_DT;
       // 被追捕时翻了车，只能爬出来跑
-      if (this.pursuit.wanted.stars) { if (this.stuck > 0.7 && this.stuck - STEP_DT <= 0.7) this.ui.toast('车翻了，按 F 爬出来', 2600); } else if (this.stuck > 2.4 && !this.busy) { this.stuck = 0; this.recover(true); }
+      if (this.pursuit.wanted.stars) { if (this.stuck > 0.7 && this.stuck - STEP_DT <= 0.7) this.ui.toast(t('车翻了，按 F 爬出来'), 2600); } else if (this.stuck > 2.4 && !this.busy) { this.stuck = 0; this.recover(true); }
     } else this.stuck = 0;
     if ((this.probe += STEP_DT) > 0.5) { this.probe = 0; if (!this.busy && !this.street.on && this.buried(p)) this.recover(true); }
   }

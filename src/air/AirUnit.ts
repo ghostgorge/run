@@ -204,7 +204,7 @@ export class AirUnit {
       this.talk = 15 + this.rand() * 9;
       const v = p.vel.length();
       const c: Clip = p.onFoot ? 'pFoot' : v < 3 ? 'pStop' : v > 33 ? 'pTrack2' : 'pTrack1';
-      this.on.say(road ? caption(c).replace('：', `：${road}，`) : caption(c), c);
+      this.on.say(caption(c, road), c);
     }
   }
   /** 五星时机上狙击手压制：先用红点瞄准，给玩家躲开的时间 */

@@ -1,3 +1,4 @@
+import { t } from '../core/lang';
 import { clamp, damp, lerp } from '../core/math';
 import { INTERCHANGES, riverHalf, riverX, type RoadKind, WORLD_HALF } from '../world/layout';
 import type { Road } from '../world/network';
@@ -217,7 +218,7 @@ export class MiniMap {
     this.canvas.width = w * d;
     this.canvas.height = h * d;
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', '小地图');
+    this.canvas.setAttribute('aria-label', t('小地图'));
   }
   draw(x: number, z: number, yaw: number, speed: number, dt: number, intel: Intel | null = null, walking = false) {
     const { g } = this;
@@ -278,7 +279,7 @@ export function drawBigMap(canvas: HTMLCanvasElement, base: HTMLCanvasElement, m
       g.strokeStyle = 'rgba(20,24,27,.85)';
       g.strokeText(s, toMap(x) * k, toMap(z) * k);
       g.fillStyle = color;
-      g.fillText(s, toMap(x) * k, toMap(z) * k);
+      g.fillText(t(s), toMap(x) * k, toMap(z) * k);
     };
     for (const [s, x, z, px] of LABELS) write(s, x, z, clamp(px * 0.6, 14, 20), '#ffffff');
     for (const i of INTERCHANGES) write(i.name, i.x * 0.93, i.z * 0.93, 12.5, '#c8d0d3');

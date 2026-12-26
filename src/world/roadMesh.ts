@@ -1,3 +1,4 @@
+import { WIRES } from './wires';
 import { ShapeUtils, Vector2 } from 'three';
 import { Batcher, type BoxCollider, dirQuat, type RGB, rgb, TriSoup } from '../core/geo';
 import { INTERCHANGES, riverDistance, riverHalf, WORLD_HALF } from './layout';
@@ -19,6 +20,7 @@ interface Row { p: Sample; drop: [number, number]; rail: [RailKind, RailKind] }
 
 export function buildRoadMeshes(net: RoadNetwork, terrain: Terrain, batch: Batcher): RoadColliders {
   const out: RoadColliders = { asphalt: new TriSoup(), dirt: new TriSoup(), boxes: [] };
+  WIRES.length = 0;
   for (const road of net.roads) buildRoad(net, terrain, batch, out, road);
   for (const node of net.nodes) buildJunction(net, batch, out, node);
   for (const c of net.corners) buildCorner(net, batch, out, c);
@@ -398,6 +400,7 @@ function cableBridge(net: RoadNetwork, batch: Batcher, out: RoadColliders, road:
     const yaw = Math.atan2(p.tx, p.tz);
     const g = batch.get('painted', p.x, p.z);
     const top = p.y + 46;
+    WIRES.push({ x: p.x, z: p.z, tx: p.tx, tz: p.tz, span: Math.max(reach - tower, tower), half: lat + 7, top: top + 2, deck: p.y });
     for (const k of [-1, 1]) {
       // 向内收拢的 A 形塔柱
       const foot: V3 = [p.x + r.x * lat * k, -7, p.z + r.z * lat * k];

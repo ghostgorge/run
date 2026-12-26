@@ -1,3 +1,4 @@
+import { t } from '../core/lang';
 import { AdditiveBlending, ConeGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, type PerspectiveCamera, Quaternion, ShaderMaterial, Vector3, type WebGLRenderer } from 'three';
 import { SPOT } from '../air/AirUnit';
 import { Chopper, Orbit } from '../air/Chopper';
@@ -94,8 +95,8 @@ export class Sky {
   /** N：小窗 → 全屏 → 关 */
   toggle() {
     const { ui } = this.g;
-    if (!settings.live) { settings.live = true; this.mode = 'pip'; ui.toast(this.state === 'on' ? '直播小窗打开' : '新闻直播打开，直升机到场后开播'); if (this.state === 'on') this.live.cut(); } else if (!this.airing) ui.toast('新闻直升机还没到，2 星以上才会来');
-    else if (this.mode === 'pip') { this.mode = 'full'; this.live.cut(); ui.toast('直播全屏，按 N 关掉'); } else { this.mode = 'pip'; settings.live = false; this.g.voice.stop('desk'); ui.toast('直播关掉了，按 N 再打开'); }
+    if (!settings.live) { settings.live = true; this.mode = 'pip'; ui.toast(this.state === 'on' ? t('直播小窗打开') : t('新闻直播打开，直升机到场后开播')); if (this.state === 'on') this.live.cut(); } else if (!this.airing) ui.toast(t('新闻直升机还没到，2 星以上才会来'));
+    else if (this.mode === 'pip') { this.mode = 'full'; this.live.cut(); ui.toast(t('直播全屏，按 N 关掉')); } else { this.mode = 'pip'; settings.live = false; this.g.voice.stop('desk'); ui.toast(t('直播关掉了，按 N 再打开')); }
     this.sync();
   }
   sync() { this.g.ui.live(this.airing ? this.mode : null); if (!settings.live || !settings.voice) this.g.voice.stop('desk'); }
@@ -279,7 +280,7 @@ export class Sky {
       this.laser.scale.set(thick, thick, d);
       this.laser.material.opacity = 0.25 + 0.6 * air.aim;
       glows.add(at.x, at.y, at.z, 0.28 + air.aim * 0.25, 2.4, 0.12, 0.08);
-      if (!this.aimed) { this.aimed = true; g.ui.alert('狙击手瞄准', g.me.onFoot ? '躲到遮挡下，或者突然变向' : '急转弯，或者开进桥下、树荫里'); }
+      if (!this.aimed) { this.aimed = true; g.ui.alert(t('狙击手瞄准'), g.me.onFoot ? t('躲到遮挡下，或者突然变向') : t('急转弯，或者开进桥下、树荫里')); }
     } else this.aimed = false;
   }
   /** 给声音用：两架直升机的位置 */

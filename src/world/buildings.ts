@@ -377,7 +377,7 @@ function cityLot(b: Builder, y: number, core: number, avenue: boolean, river: bo
         const top = y + pod + (f1 + f2) * FLOOR;
         b.dress(style, x, y + pod + f1 * FLOOR, z, tw - 6.4, f2 * FLOOR, td - 6.4, yaw, col, f2, b.walls(style, x, y + pod + f1 * FLOOR, z, tw - 6.4, f2 * FLOOR, td - 6.4, yaw, col, f2));
         b.roof(x, top, z, tw - 6.4, td - 6.4, yaw, pick(r, ROOF));
-        if (r() < 0.45) { const m = b.batch.get('metal', x, z); m.cyl(x, top, z, 0.35, 0.08, range(r, 10, 22), 6, tint(0xd94a3a)); }
+        if (r() < 0.45) { const m = b.batch.get('metal', x, z); const mast = range(r, 10, 22); m.cyl(x, top, z, 0.35, 0.08, mast, 6, tint(0xd94a3a)); b.out.cyls.push({ x, y: top + mast / 2, z, r: 0.4, hh: mast / 2 }); }
         else if (r() < 0.5) b.billboard(x + Math.sin(yaw) * (td / 2 - 5), top + 0.4, z + Math.cos(yaw) * (td / 2 - 5), Math.min(tw - 8, 14), yaw, 1.6);
         b.collide(x, y, z, w, pod, d, yaw);
         b.collide(x, y + pod, z, tw, (f1 + f2) * FLOOR, td, yaw);
@@ -459,6 +459,7 @@ function industrial(b: Builder, y: number): Lot {
         const g = b.batch.get('concrete', cx, cz);
         g.cyl(cx, y + h, cz, 1.3, 0.95, 17, 12, tint(0xc98d74), false);
         g.cyl(cx, y + h + 13.5, cz, 1.08, 1.02, 1.6, 12, tint(0xd9d4ca), false);
+        b.out.cyls.push({ x: cx, y: y + h + 8.5, z: cz, r: 1.25, hh: 8.5 });
       }
       b.collide(x, y, z, w, h + 1, d, yaw);
     },
@@ -572,7 +573,7 @@ function tvTower(b: Builder, x: number, y: number, z: number) {
     b.out.cyls.push({ x: x + Math.cos(a) * 16, y: y + 3, z: z + Math.sin(a) * 16, r: 1.6, hh: 5 });
   }
   g.cyl(x, y, z, 4.4, 3, 92, 18, W, false);
-  b.out.cyls.push({ x, y: y + 30, z, r: 4.2, hh: 32 });
+  b.out.cyls.push({ x, y: y + 30, z, r: 4.2, hh: 32 }, { x, y: y + 53, z, r: 9.2, hh: 5 }, { x, y: y + 93, z, r: 14.6, hh: 9 }, { x, y: y + 126, z, r: 1.6, hh: 27 });
   const gl = b.batch.get('facade_glass', x, z);
   const disc = (h: number, rad: number, t: number) => {
     g.cyl(x, y + h - t * 0.7, z, 3, rad, t * 0.7, 28, W, false);
