@@ -269,6 +269,10 @@ export class Effects {
   puff(at: Vector3, k: number) {
     for (let i = 0; i < 4; i++) this.puffs.add({ x: at.x, y: at.y, z: at.z, vx: rnd(-0.8, 0.8), vy: rnd(0, 1), vz: rnd(-0.8, 0.8), age: 0, life: rnd(0.25, 0.5), s0: 0.05, s1: rnd(0.2, 0.36), a: k, r: 0.74, g: 0.72, b: 0.68, rot: rnd(0, 6), grav: 0.4, stretch: 0 });
   }
+  /** 手划进水里、脚打出水面的小水花 */
+  paddle(x: number, y: number, z: number, k: number) {
+    for (let i = 0; i < 5 + k * 5; i++) this.puffs.add({ x: x + rnd(-0.08, 0.08), y, z: z + rnd(-0.08, 0.08), vx: rnd(-0.7, 0.7) * k, vy: rnd(0.5, 1.7) * k, vz: rnd(-0.7, 0.7) * k, age: 0, life: rnd(0.25, 0.5), s0: rnd(0.03, 0.07), s1: rnd(0.12, 0.24), a: 0.42, r: 0.86, g: 0.91, b: 0.93, rot: rnd(0, 6), grav: 9, stretch: 0 });
+  }
   splash(at: Vector3, speed: number) {
     for (let i = 0; i < 46; i++) {
       const a = rnd(0, Math.PI * 2);

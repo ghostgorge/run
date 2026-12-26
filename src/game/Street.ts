@@ -545,6 +545,15 @@ export class Street {
       if (first) { g.rig.camera.getWorldDirection(_f); s.aimYaw = Math.atan2(_f.x, _f.z); s.aimPitch = Math.asin(clamp(_f.y, -1, 1)); }
       const armed = player.raise > 0.02 || player.arsenal.reloading > 0 || (first && !this.boarding && !player.swimming && !player.grabbed);
       this.figure = people.draw(player.walker, PLAYER, armed ? player.arsenal.weapon.shape : null, s, alpha, dt, !this.cam.hidden || player.dead || watched, first);
+      const dip = people.dip(player.walker);
+      if (dip) {
+        const w = player.walker; const k = clamp(w.speed / 2.4, 0.5, 1.2);
+        const sn = Math.sin(w.yaw); const cs = Math.cos(w.yaw); const y = w.pos.y + 1.33;
+        const put = (f: number, l: number, q: number) => g.fx.paddle(w.pos.x + sn * f + cs * l, y, w.pos.z + cs * f - sn * l, q);
+        put(1.2, dip * 0.22, k);
+        if (w.speed > 2.2) put(-0.85, dip * -0.1, 0.9);
+        g.audio.paddle(k);
+      }
     } else this.figure = null;
     for (const o of g.pursuit.squad.officers) {
       const list = POLICE[o.rank];

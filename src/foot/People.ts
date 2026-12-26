@@ -53,6 +53,8 @@ export class People {
     p.z += Math.cos(stance.yaw) * anim.shift;
     return fig;
   }
+  /** 这个人的手刚刚入水：1 左手，-1 右手；问过一次就清掉 */
+  dip(w: Walker) { const a = this.on.get(w)?.anim; const d = a?.dip ?? 0; if (a) a.dip = 0; return d; }
   end() {
     for (const [w, s] of this.on) {
       if (s.seen) continue;

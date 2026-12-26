@@ -93,6 +93,21 @@ const AT_L = v(0.02, -0.044, -0.004);
 const _g = V(); const _gq = new Quaternion(); const _w = V(); const _h = new Quaternion(); const _f = new Quaternion(); const _c = V();
 const _foot = V(); const _hand = V(); const _pole = V(); const _hips = V();
 
+/** 自由泳一个来回里手掌的位置，胸腔坐标、相对肩膀：x 向外，y 向头顶，z 向胸前（趴着时朝下）。依次是入水、抓水、拉水、推水、出水、空中前移 */
+const CRAWL = [[0.04, 0.5, -0.02], [0.05, 0.47, 0.18], [0.03, 0.24, 0.4], [0.01, -0.08, 0.42], [0.06, -0.36, 0.28], [0.13, -0.46, -0.02], [0.3, -0.16, -0.24], [0.22, 0.28, -0.2]] as const;
+/** 空中移臂的正中间 */
+const OVER = 0.81;
+function crawl(q: number, side: number, out: Vector3) {
+  const n = CRAWL.length; const u = (q - Math.floor(q)) * n; const i = Math.floor(u); const f = u - i;
+  const c = (k: 0 | 1 | 2) => {
+    const a = CRAWL[(i + n - 1) % n][k]; const b = CRAWL[i % n][k]; const d = CRAWL[(i + 1) % n][k]; const e = CRAWL[(i + 2) % n][k];
+    return b + 0.5 * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)));
+  };
+  return out.set(side * c(0), c(1), c(2));
+}
+/** 脚底到水面的距离，和 Walker 里的吃水一致 */
+const SURFACE = 1.32;
+
 /** 每个人一份：记住步态相位和各种平滑量 */
 export class Animator {
   private phase = Math.random();
@@ -103,6 +118,14 @@ export class Animator {
   private aim = 0;
   private air = 0;
   private swim = 0;
+  /** 0 立着漂浮，1 放平了游 */
+  private flat = 0;
+  /** 划水的力度，停下就是 0 */
+  private pull = 0;
+  /** 划了几个来回；按游过的距离走，不动就不划 */
+  private stroke = 0;
+  /** 刚入水的那只手：1 左手，-1 右手，0 没有 */
+  dip: 1 | -1 | 0 = 0;
   private fall = 0;
   private hands = 0;
   private lean = 0;
@@ -128,18 +151,30 @@ export class Animator {
     const lz = s.vx * sin + s.vz * cos;
     const v = Math.hypot(lx, lz);
     this.time += dt;
-    this.run = damp(this.run, smoothstep(2.2, 5.6, v), 9, dt);
-    this.move = damp(this.move, smoothstep(0.12, 0.9, v), 12, dt);
+    const land = s.swimming ? 0 : 1;
+    this.run = damp(this.run, land * smoothstep(2.2, 5.6, v), 9, dt);
+    this.move = damp(this.move, land * smoothstep(0.12, 0.9, v), 12, dt);
     this.crouch = damp(this.crouch, s.crouch, 14, dt);
     this.aim = damp(this.aim, s.aim, 18, dt);
     this.air = damp(this.air, s.grounded || s.swimming || s.climb !== null ? 0 : 1, 12, dt);
     this.swim = damp(this.swim, s.swimming ? 1 : 0, 7, dt);
+    const going = s.swimming ? smoothstep(0.25, 1, v) : 0;
+    this.flat = damp(this.flat, going, going > this.flat ? 3.6 : 2.4, dt);
+    this.pull = damp(this.pull, going, 6, dt);
+    if (s.swimming && going > 0) {
+      const was = Math.floor(this.stroke * 2);
+      this.stroke += (v * dt) / (1.55 + 0.28 * v);
+      const now = Math.floor(this.stroke * 2);
+      if (now !== was && this.pull > 0.5) this.dip = now % 2 ? -1 : 1;
+    }
     this.hands = damp(this.hands, s.surrender, 8, dt);
     this.hug = damp(this.hug, s.hug, 10, dt);
     const rising = s.down > 0 && s.down < 0.7 && !s.out;
     this.fall = damp(this.fall, s.down > 0 && !rising ? 1 : 0, rising ? 5 : 11, dt);
     if (v > 0.2) { const k = 1 - Math.exp(-12 * dt); this.dirX += (lx / v - this.dirX) * k; this.dirZ += (lz / v - this.dirZ) * k; }
-    const { run, move, crouch, aim, air, swim, fall } = this;
+    const { run, move, crouch, aim, air, swim, fall, flat } = this;
+    // 游起来身体左右转：哪只手在水面上往前移，哪边的肩膀就抬起来
+    const turn = Math.cos((this.stroke - OVER) * Math.PI * 2) * this.pull * swim;
     // 一个完整步态循环走过的距离
     const cycle = lerp(1.15, 1.55, move) + 0.27 * Math.max(0, v - 1.4) - crouch * 0.25;
     this.phase = (this.phase + (v * dt) / cycle) % 1;
@@ -153,7 +188,7 @@ export class Animator {
     b[B.hips].position.copy(_hips);
     const tilt = crouch * 0.2 + run * 0.12 * this.dirZ;
     this.lean = damp(this.lean, clamp(lz * 0.012, -0.08, 0.1), 6, dt);
-    b[B.hips].rotation.set(tilt + this.lean, 0, -this.dirX * run * 0.06);
+    b[B.hips].rotation.set(tilt + this.lean * (1 - swim), turn * 0.16, -this.dirX * run * 0.06);
     _qf.copy(b[B.hips].quaternion).invert();
 
     // ── 腿 ──
@@ -190,7 +225,14 @@ export class Animator {
       // 腾空：一前一后收腿
       if (air > 0.01) { _foot.set(lerp(_foot.x, side * 0.1, air), lerp(_foot.y, left ? 0.34 : 0.2, air), lerp(_foot.z, left ? 0.24 : -0.26, air)); fp = lerp(fp, left ? 0.1 : 0.7, air); }
       if (s.climb !== null) { const c = Math.sin(s.climb * Math.PI); _foot.set(side * 0.12, 0.09 + c * (left ? 0.5 : 0.32), left ? 0.2 * c : 0.05 * c); fp = 0.3 * c; }
-      if (swim > 0.01) { const w = Math.sin(this.time * 9 + i * Math.PI) * 0.16; _foot.set(side * 0.09, lerp(_foot.y, 0.13, swim), lerp(_foot.z, w, swim)); fp = lerp(fp, 0.9, swim); }
+      if (swim > 0.01) {
+        // 漂着时两腿自然垂下、微微弯着不动；游起来上下交替打水，一个来回打六下
+        const beat = Math.sin(this.stroke * Math.PI * 6 + i * Math.PI) * 0.12 * this.pull;
+        _foot.x = lerp(_foot.x, side * lerp(0.13, 0.085, flat), swim);
+        _foot.y = lerp(_foot.y, lerp(left ? 0.24 : 0.17, 0.1, flat), swim);
+        _foot.z = lerp(_foot.z, lerp(left ? 0.16 : 0.3, -0.03, flat) + beat, swim);
+        fp = lerp(fp, lerp(0.7, 1.05, flat), swim);
+      }
       if (fall > 0.01) { _foot.set(lerp(_foot.x, side * (left ? 0.16 : 0.1), fall), lerp(_foot.y, left ? 0.1 : 0.2, fall), lerp(_foot.z, left ? 0.03 : 0.16, fall)); fp = lerp(fp, 0.2, fall); }
       _s.copy(_foot).sub(_hips).applyQuaternion(_qf);
       _pole.copy(KNEE);
@@ -209,8 +251,8 @@ export class Animator {
     const pitch = s.aimPitch * aim;
     // 盆骨前倾的部分在举枪时要抵消掉，枪口才指得准
     const lead = lerp(hunch, -(tilt + this.lean) + 0.06, aim);
-    b[B.spine].rotation.set(lead - pitch * 0.35 + breath + s.reach * 0.22, this.twist + swing * lerp(-0.07, -0.18, run) * (1 - aim) + this.hug * 0.5, this.dirX * run * 0.04, 'YXZ');
-    b[B.head].rotation.set(-(tilt + lead) * 0.75 * (1 - aim) - pitch * 0.5 + this.swim * -0.75, clamp(off - this.twist, -0.9, 0.9) * aim + this.hug * -0.55, 0);
+    b[B.spine].rotation.set(lead - pitch * 0.35 + breath + s.reach * 0.22 - swim * flat * 0.14, this.twist + swing * lerp(-0.07, -0.18, run) * (1 - aim) + this.hug * 0.5 + turn * 0.38, this.dirX * run * 0.04, 'YXZ');
+    b[B.head].rotation.set(-(tilt + lead) * 0.75 * (1 - aim) - pitch * 0.5 - swim * lerp(0.56, 0.86, flat), clamp(off - this.twist, -0.9, 0.9) * aim + this.hug * -0.55 - turn * 0.5, 0);
 
     // ── 手臂 ──
     const armed = fig.weapon;
@@ -241,9 +283,12 @@ export class Animator {
       if (s.climb !== null) { const c = Math.sin(clamp01(s.climb * 1.3) * Math.PI); _hand.lerp(_t.set(-side * 0.02, lerp(0.3, -0.35, s.climb), 0.36), c); }
       if (this.hands > 0.01) { _hand.lerp(_t.set(side * -0.05, 0.33, 0.0), this.hands); _pole.lerp(_t.set(side * 1, 0.1, 0.1), this.hands); }
       if (swim > 0.01) {
-        const q = this.time * 4.2 + i * Math.PI;
-        _hand.lerp(_t.set(side * 0.08, Math.cos(q) * 0.46, Math.sin(q) * 0.28 + 0.12), swim);
-        _pole.set(side, 0, -0.4);
+        // 漂着：两臂松松地摊在水面上；游动：自由泳，两只手差半个来回
+        const q = this.stroke + (left ? 0 : 0.5);
+        const high = Math.max(0, Math.cos((q - OVER) * Math.PI * 2)) * this.pull;
+        crawl(q, side, _w).lerp(_t.set(side * (left ? 0.46 : 0.44), left ? 0.14 : 0.1, left ? 0.2 : 0.25), 1 - this.pull);
+        _hand.lerp(_w, swim);
+        _pole.lerp(_t.set(side * lerp(0.35, 0.85, this.pull), lerp(-0.7, 0.3 - high * 0.25, this.pull), lerp(-0.6, -0.25 - high, this.pull)), swim);
       }
       if (fall > 0.01) _hand.lerp(_t.set(side * (left ? 0.3 : 0.18), left ? -0.28 : 0.2, left ? 0.02 : 0.1), fall);
       _s.copy(SHOULDER[i]);
@@ -302,12 +347,16 @@ export class Animator {
 
     // ── 全身：倒地、游泳时放平 ──
     const root = fig.root;
-    const lie = Math.max(fall, swim * 0.82);
     root.rotation.order = 'YXZ';
-    root.rotation.set(fall > swim ? -fall * 1.5 : swim * 1.3, s.yaw, 0);
-    // 放平时让身体贴住地面或水面
-    this.sink = swim > 0.5 ? 1.02 * swim : lie * 0.12;
-    this.shift = fall > swim ? fall * 0.8 : -swim * 0.85;
+    // 水面轻轻托着人起伏；游起来就不明显了
+    const calm = swim * (1 - flat * 0.75);
+    const wave = Math.sin(this.time * 1.25) * calm; const rock = Math.sin(this.time * 0.83 + 1) * calm;
+    const wet = swim * (1 - fall);
+    const lean = lerp(0.66, 1.43, flat);
+    root.rotation.set(wet * (lean + wave * 0.018) - fall * 1.5, s.yaw, wet * rock * 0.03);
+    // 放平时让身体贴住地面或水面；漂着、游动时肩膀始终在水面附近
+    this.sink = wet * (SURFACE + lerp(0.05, -0.03, flat) - lerp(1.42, 1.3, flat) * Math.cos(lean) + wave * 0.022) + fall * lerp(0.12, 1.2, swim);
+    this.shift = fall * 0.8 - wet * (s.eye ? lerp(0.95, 1.52, flat) : lerp(0.72, 0.85, flat));
   }
   /** 整体抬高多少、沿朝向挪多少 */
   sink = 0;

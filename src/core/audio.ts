@@ -581,6 +581,12 @@ export class GameAudio {
     this.burst(700, 0.4, 0.9, 1.1, 'lowpass');
     this.burst(2600, 0.5, 0.4, 0.7);
   }
+  /** 划一下水 */
+  paddle(k: number) {
+    if (!this.ctx) return;
+    this.burst(900, 0.6, 0.16 * k, 0.28, 'lowpass');
+    this.burst(2400, 0.7, 0.07 * k, 0.16);
+  }
   /** 界面按键音 */
   tick(high = false) {
     if (!this.ctx) return;
