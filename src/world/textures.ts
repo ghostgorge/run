@@ -21,7 +21,7 @@ export function texture(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: b
   t.anisotropy = opts.aniso ?? 8;
   return t;
 }
-const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","WenQuanYi Zen Hei",sans-serif';
+const FONT = '"Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif';
 
 // ───────────────────────── 路面 ─────────────────────────
 
@@ -331,11 +331,12 @@ export function facadeTexture(style: FacadeStyle): FacadeMaps {
   return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc), relief: hc };
 }
 
+/** 街景里的字一律英文，和界面语言无关 */
 const SHOPS: [string, string, string][] = [
-  ['便利店', '#1f7a4d', '#fff'], ['牛肉面', '#b3261e', '#ffe08a'], ['网 咖', '#1b2a49', '#6fe3ff'], ['药 房', '#fff', '#13824a'],
-  ['理发店', '#23262b', '#f3f0e6'], ['奶 茶', '#f3c7cf', '#7a2540'], ['五金电料', '#e8b21e', '#1e1e1e'], ['火 锅', '#8f1414', '#ffd35c'],
-  ['手机维修', '#1558b0', '#fff'], ['生鲜超市', '#2f8f3a', '#fff'], ['烧 烤', '#2a1712', '#ff9a3c'], ['宾 馆', '#5a1f4d', '#ffd9a0'],
-  ['修车洗车', '#d9480f', '#fff'], ['水果店', '#ffd84a', '#1d6b2b'], ['旧书店', '#3f4a3c', '#efe6cf'], ['早 点', '#fff4dc', '#b3261e'],
+  ['MINI MART', '#1f7a4d', '#fff'], ['BURGER BAR', '#b3261e', '#ffe08a'], ['NET CAFE', '#1b2a49', '#6fe3ff'], ['PHARMACY', '#fff', '#13824a'],
+  ['BARBER', '#23262b', '#f3f0e6'], ['COFFEE', '#f3c7cf', '#7a2540'], ['HARDWARE', '#e8b21e', '#1e1e1e'], ['STEAKHOUSE', '#8f1414', '#ffd35c'],
+  ['PHONE FIX', '#1558b0', '#fff'], ['GROCERY', '#2f8f3a', '#fff'], ['BBQ GRILL', '#2a1712', '#ff9a3c'], ['MOTEL', '#5a1f4d', '#ffd9a0'],
+  ['TIRES & LUBE', '#d9480f', '#fff'], ['JUICE BAR', '#ffd84a', '#1d6b2b'], ['BOOKSHOP', '#3f4a3c', '#efe6cf'], ['BAKERY', '#fff4dc', '#b3261e'],
 ];
 /** 底商：每行 8 间，每间 4 × 4 米；玻璃后面的店堂由着色器画 */
 export function shopTexture(): FacadeMaps {
@@ -373,8 +374,8 @@ export function shopTexture(): FacadeMaps {
         // 玻璃上的贴字
         if (r() < 0.75) {
           ctx.fillStyle = pick(r, ['#e23a2c', '#f6f2e6', '#f0b429']); rx.fillStyle = 'rgb(0,150,0)';
-          const t = pick(r, ['特价', '新到', '营业', '外卖', '欢迎', '八折']);
-          for (const p of [ctx, rx]) { p.font = `800 26px ${FONT}`; p.textAlign = 'center'; p.textBaseline = 'middle'; p.fillText(t, x + cx + cw / 2, y + 128); }
+          const t = pick(r, ['SALE', 'NEW', 'OPEN', 'TO GO', 'WELCOME', '50% OFF']);
+          for (const p of [ctx, rx]) { p.font = `700 30px ${FONT}`; p.textAlign = 'center'; p.textBaseline = 'middle'; p.fillText(t, x + cx + cw / 2, y + 128, cw - 8); }
         }
       }
     });
@@ -387,10 +388,10 @@ export function shopTexture(): FacadeMaps {
     ctx.strokeStyle = fg; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.strokeRect(x + 11, y + 19, 234, 54); ctx.globalAlpha = 1;
     for (const p of [ctx, gx, hx]) {
       p.fillStyle = p === hx ? 'rgb(255,255,255)' : fg;
-      p.font = `800 46px ${FONT}`;
+      p.font = `700 58px ${FONT}`;
       p.textAlign = 'center';
       p.textBaseline = 'middle';
-      p.fillText(name, x + 128, y + 48, 222);
+      p.fillText(name, x + 128, y + 50, 222);
     }
     gx.fillStyle = bg; gx.globalAlpha = 0.16; gx.fillRect(x + 4, y + 12, 248, 68); gx.globalAlpha = 1;
   });
@@ -399,15 +400,15 @@ export function shopTexture(): FacadeMaps {
 /** 竖招牌：8 块，每块 0.9 × 3.6 米 */
 export function bladeTexture() {
   const [c, ctx] = canvas(1024, 512);
-  const list: [string, string, string][] = [['云岭茶楼', '#6b1f16', '#ffd98a'], ['江景酒店', '#16324f', '#ffe9c4'], ['夜来香歌厅', '#5a1746', '#ffc2e4'], ['老张烧烤', '#1d1512', '#ff9d42'], ['平安药房', '#f4f7f2', '#13824a'], ['蓝鲸网咖', '#0f2a3e', '#7fe6ff'], ['阿婆汤粉', '#e7b22a', '#5b1a0e'], ['澜江旅社', '#264034', '#f3ecd2']];
+  const list: [string, string, string][] = [['HOTEL', '#6b1f16', '#ffd98a'], ['CASINO', '#16324f', '#ffe9c4'], ['LOUNGE', '#5a1746', '#ffc2e4'], ['DINER', '#1d1512', '#ff9d42'], ['DRUGS', '#f4f7f2', '#13824a'], ['ARCADE', '#0f2a3e', '#7fe6ff'], ['PIZZA', '#e7b22a', '#5b1a0e'], ['TATTOO', '#264034', '#f3ecd2']];
   list.forEach(([t, bg, fg], k) => {
     const x = k * 128;
     ctx.fillStyle = bg; ctx.fillRect(x, 0, 128, 512);
     ctx.strokeStyle = fg; ctx.lineWidth = 5; ctx.strokeRect(x + 9, 9, 110, 494);
     ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const n = t.length; const size = Math.min(92, 440 / n);
-    ctx.font = `800 ${size}px ${FONT}`;
-    [...t].forEach((q, i) => ctx.fillText(q, x + 64, 256 + (i - (n - 1) / 2) * (452 / n)));
+    // 整个单词竖着转过来写
+    ctx.save(); ctx.translate(x + 66, 256); ctx.rotate(-Math.PI / 2); ctx.scale(1.25, 1);
+    ctx.font = `700 112px ${FONT}`; ctx.fillText(t, 0, 6, 370); ctx.restore();
   });
   return texture(c, { repeat: false });
 }
@@ -447,18 +448,18 @@ export function billboardTexture() {
     ctx.fillStyle = fg;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.font = `900 92px ${FONT}`;
+    ctx.font = `700 112px ${FONT}`;
     ctx.fillText(big, x + 30, y + 140, 450);
-    ctx.font = `600 38px ${FONT}`;
+    ctx.font = `600 46px ${FONT}`;
     ctx.fillText(small, x + 34, y + 204, 440);
     ctx.strokeStyle = 'rgba(20,20,20,0.8)';
     ctx.lineWidth = 8;
     ctx.strokeRect(x + 4, y + 4, 504, 248);
   };
-  ad(0, 0, ['#0b6e8f', '#12b0b8'], '云岭山泉', '一口到山顶', '#fff');
-  ad(512, 0, ['#c02a1d', '#f0672e'], '赤隼 GT', '城里最快的影子', '#fff6e0');
-  ad(0, 256, ['#f1b41c', '#f6d25a'], '澜江啤酒', '今晚，江边见', '#5b1a0e');
-  ad(512, 256, ['#26315f', '#6a3f9c'], '电台 88.6', '堵车也有好歌', '#ffe3f1');
+  ad(0, 0, ['#0b6e8f', '#12b0b8'], 'RIDGE WATER', 'One sip to the summit', '#fff');
+  ad(512, 0, ['#c02a1d', '#f0672e'], 'KESTREL GT', 'The fastest shadow in town', '#fff6e0');
+  ad(0, 256, ['#f1b41c', '#f6d25a'], 'SILVER LAGER', 'See you by the river', '#5b1a0e');
+  ad(512, 256, ['#26315f', '#6a3f9c'], 'RADIO 88.6', 'Loud enough for traffic', '#ffe3f1');
   return texture(c, { repeat: false });
 }
 
@@ -665,7 +666,7 @@ export function waterNormal() {
 export function roadSignTexture() {
   const [c, ctx] = canvas(1024, 1024);
   const rows: [string, string, string][] = [
-    ['西门互通', '解放大道', '中央区'], ['北郊互通', '北郊路', '工业区'], ['南郊互通', '南郊路', '老城'], ['麦田互通', '麦田路', '河东'], ['青禾互通', '青禾路', '云岭'],
+    ['EXIT 1', 'Liberty Ave', 'Midtown'], ['EXIT 2', 'North Rd', 'North Yards'], ['EXIT 3', 'South Rd', 'Old Town'], ['EXIT 4', 'Wheatfield Rd', 'East Bank'], ['EXIT 5', 'Greenfield Rd', 'Cloud Ridge'],
   ];
   const h = 1024 / 5;
   rows.forEach(([name, road, area], k) => [0, 1].forEach((col) => {
@@ -679,14 +680,14 @@ export function roadSignTexture() {
     ctx.fillStyle = '#f4f7f2';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `700 60px ${FONT}`;
-    ctx.fillText(road, x + 34, y + 66, 270);
-    ctx.font = `600 44px ${FONT}`;
+    ctx.font = `700 70px ${FONT}`;
+    ctx.fillText(road, x + 34, y + 68, 276);
+    ctx.font = `600 54px ${FONT}`;
     ctx.fillText(area, x + 34, y + 140, 270);
     ctx.fillStyle = '#f0c02e';
     ctx.fillRect(x + 326, y + 30, 158, 48);
     ctx.fillStyle = '#13201a';
-    ctx.font = `700 34px ${FONT}`;
+    ctx.font = `700 44px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.fillText(name, x + 405, y + 55, 146);
     // 右前方出口箭头

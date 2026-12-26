@@ -438,7 +438,7 @@ class Dials {
       g.fillStyle = '#a9b0b5'; g.font = this.font(h * 0.075); g.fillText('km/h', tach[0], tach[1] + h * 0.115);
       // 两侧：挡位与发动机状况
       g.fillStyle = '#fff'; g.font = this.font(h * 0.46, 700); g.fillText(gear, w * 0.13, h * 0.47);
-      this.bar(w * 0.8, h * 0.3, w * 0.15, 0.78, '油量'); this.bar(w * 0.8, h * 0.62, w * 0.15, car.flats ? 0.15 : 0.62, '胎压');
+      this.bar(w * 0.8, h * 0.3, w * 0.15, 0.78, 'FUEL'); this.bar(w * 0.8, h * 0.62, w * 0.15, car.flats ? 0.15 : 0.62, 'TIRES');
     } else {
       this.needle(...speed, kmh / this.max); this.needle(...tach, car.rpm);
       g.fillStyle = '#fff'; g.font = this.font(h * 0.34, 700); g.fillText(String(Math.round(kmh)), mid, h * 0.36);

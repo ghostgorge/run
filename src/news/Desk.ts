@@ -41,7 +41,7 @@ const WEIGHT: Record<Beat, number> = {
 const REST: Partial<Record<Beat, number>> = { shots: 40, downed: 25, wreck: 16, crash: 22, spikes: 20, check: 20, wall: 20, fortress: 20, fast: 45, popped: 12, swap: 8, foot: 8, lost: 6, found: 6, jump: 20, usHit: 20, airHit: 20, blast: 14, burning: 20 };
 
 /** 开场白按出事的地方挑，念出来才对得上 */
-const OPENING: Record<string, Clip> = { 滨江: 'openRiver', 中央区: 'openCenter', 老城: 'openOld', 北站工业区: 'openNorth', 云岭: 'openHill', 河东: 'openField', 青禾村: 'openField', 麦田: 'openField', 环城高速: 'openRing' };
+const OPENING: Record<string, Clip> = { 滨江: 'openRiver', 中央区: 'openCenter', 老城: 'openOld', 北站工业区: 'openNorth', 云岭: 'openHill', 河东: 'openField', 绿野镇: 'openField', 麦田: 'openField', 环城高速: 'openRing' };
 const SCRIPT: Record<Beat, Write> = {
   open: (f) => [
     { head: `警方正在追截${f.who}`, clip: 'open2' },
@@ -72,7 +72,7 @@ const SCRIPT: Record<Beat, Write> = {
   escaped: () => [{ head: '嫌疑人成功脱身', clip: 'escaped' }],
   busted: () => [{ head: '嫌疑人被捕', clip: 'busted' }],
   dropped: () => [{ head: '嫌疑人中弹倒地', clip: 'dropped' }],
-  water: () => [{ head: '车辆冲进澜江', clip: 'water' }],
+  water: () => [{ head: '车辆冲进银水河', clip: 'water' }],
   air: () => [{ head: '警用直升机加入追捕', clip: 'air' }],
   airHit: () => [{ head: '警用直升机中弹撤离', clip: 'airHit' }],
   usHit: () => [{ head: '本台直升机遭到射击', clip: 'usHit' }],
@@ -93,8 +93,8 @@ const FILL: ((f: Facts) => Line | null)[] = [
 ];
 
 const CRAWL = [
-  '环城高速北郊互通出口车流缓慢，请提前变道', '青禾村小麦开镰，今年产量比去年多一成', '解放大桥今晚例行检修，双向各留一条车道', '云岭盘山路多急弯，司机请减速', '北站工业区明天上午停水检修',
-  '滨江大道夜跑活动报名截止到周五', '老城豆腐节周末开幕，三条街步行', '澜江水位平稳，渡轮正常开行', '麦田互通新增两台测速仪', '中央公园湖边栈道修好，今天开放',
+  '环城高速北郊互通出口车流缓慢，请提前变道', '绿野镇小麦开镰，今年产量比去年多一成', '自由大桥今晚例行检修，双向各留一条车道', '云岭盘山路多急弯，司机请减速', '北站工业区明天上午停水检修',
+  '滨江大道夜跑活动报名截止到周五', '老城豆腐节周末开幕，三条街步行', '银水河水位平稳，渡轮正常开行', '麦田互通新增两台测速仪', '中央公园湖边栈道修好，今天开放',
 ];
 
 export class Desk {

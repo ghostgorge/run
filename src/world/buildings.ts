@@ -73,7 +73,7 @@ class Builder {
           m.box(px, fy + 1.12, pz, bw - 0.2, 0.06, 0.1, yaw + turn, tint(0x55585c), { bottom: true });
           for (const e of [-1, 1]) { const [ex, ez] = at(lx + 0.05 + e * (bw / 2 - 0.16), 0.5); m.box(ex, fy + 0.26, ez, 0.05, 0.86, 0.95, yaw + turn, glass ? [0.12, 0.17, 0.19] : trim); }
           if (r() < 0.3) { const [qx, qz] = at(lx + (r() - 0.5) * 1.3, 0.7); m.box(qx, fy + 0.26, qz, 0.5, 0.9 + r() * 0.35, 0.3, yaw + turn, tint(pick(r, [0x4e7a38, 0x5d8b3f, 0xb8562f]))); }
-          else if (r() < 0.35) for (let k = 0; k < 4; k++) { const [qx, qz] = at(lx - 0.8 + k * 0.45, 0.55); m.box(qx, fy + 1.45 + r() * 0.2, qz, 0.34, 0.7, 0.03, yaw + turn, tint(pick(r, [0xc5523f, 0xe9e2d2, 0x3d6f8e, 0xe3b04b, 0x5a6470])), { bottom: true }); }
+          else if (r() < 0.35) { const [qx, qz] = at(lx, 1.08); m.box(qx, fy + 0.92, qz, bw * 0.55, 0.18, 0.2, yaw + turn, tint(0x7a4a34)); m.box(qx, fy + 1.1, qz, bw * 0.5, 0.2, 0.24, yaw + turn, tint(pick(r, [0x5d8b3f, 0xb8443f, 0xd8a03a, 0x8a5a9c]))); }
         } else if (r() < 0.42) {
           const [qx, qz] = at(lx + bw * 0.3, 0.2);
           m.box(qx, fy + 0.22, qz, 0.82, 0.56, 0.34, yaw + turn, tint(0xdeddd6), { bottom: true });
@@ -307,7 +307,7 @@ export function buildBuildings(net: RoadNetwork, terrain: Terrain, batch: Batche
     }
   }
 
-  // ───────── 青禾村与散户 ─────────
+  // ───────── 绿野镇与散户 ─────────
   for (const road of net.roads) {
     if (road.kind !== 'village' && road.kind !== 'country') continue;
     if (road.id.includes(':under')) continue;
@@ -471,7 +471,7 @@ function oldTown(b: Builder, y: number, len: number): Lot {
   const d = Math.round(range(r, 2.6, 4)) * BAY;
   const floors = r() < 0.45 ? 1 : 2;
   const wall = tint(pick(r, [0xffffff, 0xfaf0dc, 0xf1dcc0, 0xe9d2b4]));
-  const roof = tint(pick(r, [0x4a4f55, 0x565a5e, 0x5a4c44, 0x43484d]));
+  const roof = tint(pick(r, [0xb4583c, 0xa24c38, 0x8d4a3a, 0x6a6e72]));
   return {
     w, d, setback: 0.35, gap: r() < 0.25 ? range(r, 1.5, 4) : 0.3,
     build: (x, z, yaw) => {
@@ -482,7 +482,7 @@ function oldTown(b: Builder, y: number, len: number): Lot {
         b.street(x, y, z, w, d, yaw, floors * FLOOR);
       } else b.walls('facade_plaster', x, y, z, w, h, d, yaw, wall, floors + 1);
       b.gable(x, y + h, z, w, d, d * 0.3, yaw, roof, wall, 0.75);
-      // 底层披檐与灯笼
+      // 底层披檐与马车灯
       const g = b.batch.get('tile', x, z);
       const c = Math.cos(yaw); const s = Math.sin(yaw);
       const p = (lx: number, ly: number, lz: number): V3 => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c];
@@ -490,22 +490,21 @@ function oldTown(b: Builder, y: number, len: number): Lot {
       g.quad(p(w / 2, SHOP_H - 0.24, d / 2 + 1.1), p(-w / 2, SHOP_H - 0.24, d / 2 + 1.1), p(-w / 2, SHOP_H + 0.31, d / 2), p(w / 2, SHOP_H + 0.31, d / 2), undefined, [0.03, 0.025, 0.02]);
       if (r() < 0.5) {
         const lamp = b.batch.get('lantern', x, z);
-        for (const k of [-0.36, 0.36]) { lanternAt(lamp, b.batch.get('prop', x, z), p(w * k, SHOP_H - 1.0, d / 2 + 0.85)); }
+        for (const k of [-0.36, 0.36]) { sconceAt(lamp, b.batch.get('prop', x, z), p(w * k, SHOP_H - 0.95, d / 2 + 0.75), p(w * k, SHOP_H - 0.35, d / 2)); }
       }
       b.collide(x, y, z, w, h + d * 0.15, d, yaw);
     },
   };
 }
 
-/** 一盏圆灯笼：鼓形灯身、上下金盖、挂绳和流苏 */
-function lanternAt(lamp: Geo, trim: Geo, [x, y, z]: V3) {
-  const ring = [0.13, 0.225, 0.275, 0.275, 0.225, 0.13];
-  for (let i = 0; i < 5; i++) lamp.cyl(x, y + i * 0.1, z, ring[i], ring[i + 1], 0.1, 10, i === 2 ? [1, 1, 1] : [0.86, 0.86, 0.86]);
-  const gold: V3 = [0.72, 0.45, 0.1];
-  trim.cyl(x, y - 0.05, z, 0.12, 0.14, 0.06, 8, gold);
-  trim.cyl(x, y + 0.49, z, 0.14, 0.12, 0.06, 8, gold);
-  trim.cyl(x, y + 0.55, z, 0.012, 0.012, 0.5, 4, [0.1, 0.08, 0.06]);
-  trim.cyl(x, y - 0.3, z, 0.045, 0.02, 0.25, 6, [0.6, 0.06, 0.03]);
+/** 一盏铁艺马车灯：四方玻璃罩、尖顶盖，从墙上的弯臂挂下来 */
+function sconceAt(lamp: Geo, trim: Geo, [x, y, z]: V3, wall: V3) {
+  const iron: V3 = [0.06, 0.065, 0.07];
+  lamp.cyl(x, y, z, 0.1, 0.15, 0.3, 4, [1, 1, 1]);
+  trim.cyl(x, y - 0.06, z, 0.05, 0.12, 0.06, 4, iron);
+  trim.cyl(x, y + 0.3, z, 0.2, 0.04, 0.13, 4, iron);
+  trim.cyl(x, y + 0.43, z, 0.014, 0.014, 0.17, 4, iron);
+  trim.beam([x, y + 0.6, z], wall, 0.035, 0.035, iron);
 }
 
 function cottage(b: Builder, terrain: Terrain): Lot {

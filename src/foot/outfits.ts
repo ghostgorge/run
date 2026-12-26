@@ -10,10 +10,10 @@ export const POLICE: Record<Rank, Outfit[]> = {
     { ...FORCE, skin: 0xddae89, top: 0x6f9bc4, face: 'f', hat: 'cap', hatColor: 0x1b2a44, bare: true },
   ],
   pursuit: [
-    { ...FORCE, skin: 0xe3b690, top: 0x2c4060, hat: 'cap', hatColor: 0x1b2a44, vest: 0x1d2a3d, label: '警察' },
-    { ...FORCE, skin: 0xc38d66, top: 0x2c4060, face: 'b', hat: 'cap', hatColor: 0x1b2a44, vest: 0x1d2a3d, label: '警察' },
+    { ...FORCE, skin: 0xe3b690, top: 0x2c4060, hat: 'cap', hatColor: 0x1b2a44, vest: 0x1d2a3d, label: 'POLICE' },
+    { ...FORCE, skin: 0xc38d66, top: 0x2c4060, face: 'b', hat: 'cap', hatColor: 0x1b2a44, vest: 0x1d2a3d, label: 'POLICE' },
   ],
-  swat: [{ ...FORCE, skin: 0xc99570, top: 0x4f5d62, pants: 0x465257, hat: 'helmet', hatColor: 0x3e4a4f, vest: 0x333c41, label: '特警' }],
+  swat: [{ ...FORCE, skin: 0xc99570, top: 0x4f5d62, pants: 0x465257, hat: 'helmet', hatColor: 0x3e4a4f, vest: 0x333c41, label: 'SWAT' }],
 };
 export const CIVIL: Outfit[] = [
   { skin: 0xe2b48f, hair: 0x3a2417, top: 0xd9b24a, under: 0xffffff, pants: 0x46505a, shoes: 0x3a2a20, hat: 'long', face: 'f' },

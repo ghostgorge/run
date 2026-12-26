@@ -15,7 +15,7 @@ const ROAD_STYLE: Record<RoadKind, { w: number; c: string }> = {
 const ORDER: RoadKind[] = ['dirt', 'village', 'lane', 'mountain', 'country', 'street', 'avenue', 'ramp', 'highway'];
 
 const LABELS: [string, number, number, number][] = [
-  ['中央区', -460, -120, 30], ['北站工业区', -470, -370, 26], ['河东', 330, 270, 26], ['麦田', 560, 480, 28], ['澜江', 62, -560, 24],
+  ['中央区', -460, -120, 30], ['北站工业区', -470, -370, 26], ['河东', 330, 270, 26], ['麦田', 560, 480, 28], ['银水河', 62, -560, 24],
 ];
 
 /** 整张底图只画一次，小地图和大地图共用 */
@@ -253,7 +253,7 @@ export class MiniMap {
     g.font = '600 11px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('北', cx + nx * t, cy + ny * t + 0.5);
+    g.fillText('N', cx + nx * t, cy + ny * t + 0.5);
     g.translate(cx, cy);
     arrow(g, 10);
   }

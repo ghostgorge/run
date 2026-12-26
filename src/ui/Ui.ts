@@ -86,7 +86,7 @@ export class Ui {
   };
   // 新闻直播
   private readonly tv = {
-    box: h('section', { class: 'live', hidden: true, 'aria-label': '澜江新闻直播' }), time: h('span', { class: 'clock' }), key: h('span', { class: 'swap' }),
+    box: h('section', { class: 'live', hidden: true, 'aria-label': '河湾新闻直播' }), time: h('span', { class: 'clock' }), key: h('span', { class: 'swap' }),
     head: h('b'), sub: h('span'), lower: h('div', { class: 'lower', role: 'status' }), crawl: h('div', { class: 'crawl' }), run: h('p'),
   };
   /** 直播小窗画面在屏幕上的位置 */
@@ -237,7 +237,7 @@ export class Ui {
     const { tv } = this;
     tv.lower.append(tv.head, tv.sub);
     tv.crawl.append(tv.run);
-    tv.box.append(h('header', {}, h('b', {}, '澜江新闻'), h('em', {}, '直播'), tv.time, tv.key), h('div', { class: 'screen' }), tv.lower, tv.crawl);
+    tv.box.append(h('header', {}, h('b', {}, '河湾新闻'), h('em', {}, '直播'), tv.time, tv.key), h('div', { class: 'screen' }), tv.lower, tv.crawl);
     this.hud.prepend(d.pain, d.wedge, tv.box);
     this.layout();
     show(d.fps, settings.fps);

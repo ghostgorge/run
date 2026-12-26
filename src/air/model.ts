@@ -69,7 +69,7 @@ function hullGeometry() {
   return g.geometry();
 }
 
-const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans SC","WenQuanYi Zen Hei",sans-serif';
+const FONT = '"Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif';
 /** 涂装：颜色一张，粗糙度与金属度一张 */
 function paint(kind: Livery) {
   const W = 2048; const H = 512;
@@ -139,7 +139,7 @@ function paint(kind: Livery) {
     const text = (s: string, z: number, y: number, size: number, color: string, tilt = 0, width?: number) => {
       g.save(); g.translate(px(z), py(y)); g.rotate(half === 0 ? -tilt : tilt); g.font = `900 ${size}px ${FONT}`; g.fillStyle = color; g.scale(1.42, 1); g.fillText(s, 0, 0, width); g.restore();
     };
-    if (police) { text('警察', -3.2, 2.08, 50, '#ffffff', 0.09); text('警察', -0.02, 1.12, 46, '#ffffff'); text('01', -6.98, 3.4, 60, '#1d2d4a'); } else { text('澜江新闻', -3.1, 2.12, 42, '#c71f14', 0.09); text('澜江新闻', 0.02, 1.0, 38, '#ffffff'); text('澜', -7, 3.38, 62, '#ffffff'); }
+    if (police) { text('POLICE', -3.2, 2.08, 56, '#ffffff', 0.09); text('POLICE', -0.02, 1.12, 54, '#ffffff'); text('01', -6.98, 3.4, 60, '#1d2d4a'); } else { text('NEWS 8', -3.1, 2.12, 56, '#c71f14', 0.09); text('NEWS 8', 0.02, 1.0, 54, '#ffffff'); text('8', -7, 3.38, 66, '#ffffff'); }
     // 使用痕迹
     g.fillStyle = 'rgba(10,12,14,.22)'; g.fill(shape([[-1.6, 2.6], [-3.6, 2.5], [-3.6, 2.36], [-1.6, 2.3]], 20));
     for (const c of [g, r]) c.restore();

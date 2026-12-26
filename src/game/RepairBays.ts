@@ -89,13 +89,13 @@ export class RepairBays {
     g.strokeStyle = '#f2f1ec'; g.lineWidth = 11;
     g.strokeRect(8, 8, 112, 240);
     wrench(g, 64, 84, 78, '#f2f1ec');
-    g.fillStyle = '#f2f1ec'; g.font = '64px "Qingke HuangYou"'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('快', 64, 156); g.fillText('修', 64, 214);
+    g.fillStyle = '#f2f1ec'; g.font = '700 78px "Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('FIX', 64, 190, 96);
     g.fillStyle = '#1f6b4f'; g.fillRect(256, 0, 256, 256);
     g.strokeStyle = '#f2f1ec'; g.lineWidth = 8; g.strokeRect(268, 12, 232, 232);
     g.save(); g.beginPath(); g.rect(256, 0, 256, 256); g.clip();
     const w = document.createElement('canvas'); w.width = w.height = 160; wrench(w.getContext('2d')!, 80, 80, 128, '#f2f1ec'); g.drawImage(w, 304, 18);
-    g.fillStyle = '#f2f1ec'; g.font = '66px "Qingke HuangYou"'; g.fillText('快修', 384, 206);
+    g.fillStyle = '#f2f1ec'; g.font = '700 70px "Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif'; g.fillText('REPAIR', 384, 208, 216);
     g.restore();
     const map = new CanvasTexture(c);
     map.colorSpace = SRGBColorSpace;

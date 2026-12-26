@@ -54,7 +54,7 @@ const QUALITY = { low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 
 const CHIPS: Record<string, [number, number, number]> = { bench: [0.36, 0.2, 0.1], crate: [0.42, 0.28, 0.14], bale: [0.62, 0.45, 0.16], hydrant: [0.6, 0.1, 0.06], bin: [0.12, 0.3, 0.18], cone: [0.8, 0.2, 0.05] };
 const _m = new Matrix4();
 const _v = new Vector3();
-const WILD = new Set(['云岭', '青禾村', '麦田', '河东', '环城高速', '澜江']);
+const WILD = new Set(['云岭', '绿野镇', '麦田', '河东', '环城高速', '银水河']);
 
 export class Game {
   readonly renderer: WebGLRenderer;
@@ -169,6 +169,8 @@ export class Game {
     this.resetClimate();
     this.fleet.lights = this.lights;
     this.env = new Environment(this.scene, this.renderer, this.climate);
+    // 招牌、路牌和车身上的字都画在贴图里，字体得先到位
+    await Promise.race([Promise.all(['600 40px', '700 40px'].map((f) => document.fonts.load(`${f} "Barlow Condensed"`, 'POLICE'))), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
     await this.world.build((p, l) => this.ui.progress(p, l));
     this.scene.add(this.world.group, this.fx.group);
     this.world.setAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));

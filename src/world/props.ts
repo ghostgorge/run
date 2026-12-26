@@ -300,11 +300,13 @@ export function buildProps(
     plant(pick(r, ['broad', 'broad', 'poplar', 'bush'] as const), x, z, 9.15, range(r, 0.9, 1.4));
   }
   {
-    // 凉亭
+    // 公园里的白色音乐亭
     const g = batch.get('painted', -522, 224);
-    for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283; g.cyl(-522 + Math.cos(a) * 4, 9.15, 224 + Math.sin(a) * 4, 0.17, 0.17, 3.4, 8, t(0xb03524), false); trees.push({ x: -522 + Math.cos(a) * 4, y: 10.5, z: 224 + Math.sin(a) * 4, r: 0.2, hh: 1.6 }); }
-    batch.get('tile', -522, 224).cyl(-522, 12.5, 224, 5.6, 0.1, 2.6, 6, t(0x4c5a52), false);
-    g.cyl(-522, 15, 224, 0.3, 0.02, 1, 8, t(0xe0b13a));
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283; g.cyl(-522 + Math.cos(a) * 4, 9.15, 224 + Math.sin(a) * 4, 0.17, 0.17, 3.4, 8, t(0xf1ede2), false); trees.push({ x: -522 + Math.cos(a) * 4, y: 10.5, z: 224 + Math.sin(a) * 4, r: 0.2, hh: 1.6 }); }
+    g.cyl(-522, 12.3, 224, 4.5, 4.5, 0.36, 6, t(0xf1ede2));
+    g.cyl(-522, 12.66, 224, 4.9, 0.5, 1.5, 6, t(0x5f6e76), false);
+    g.cyl(-522, 14.1, 224, 0.55, 0.55, 0.5, 6, t(0xf1ede2));
+    g.cyl(-522, 14.6, 224, 0.75, 0.05, 0.5, 6, t(0x5f6e76));
   }
   for (let z = -425; z < 580; z += 11) {
     const x = riverX(z) - 60;

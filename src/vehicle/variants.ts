@@ -16,14 +16,14 @@ const truck: VehicleSpec = {
   ...pickup, shape: 'truck', name: '厢式货车', kind: '货车', colors: [0x2f6ea8, 0xe5e2d9, 0xb23a2a, 0x4e7a4a],
   length: 6.8, width: 2.2, height: 2.88, axleF: 2.3, axleR: 1.75, track: 1.84, wheelR: 0.43, wheelW: 0.26, clearance: 0.42, mass: 4600,
 };
-const taxi: VehicleSpec = { ...sedan, livery: 'taxi', name: '出租车', kind: '出租车', colors: [0x1f8a78, 0xe0b52c] };
+const taxi: VehicleSpec = { ...sedan, livery: 'taxi', name: '出租车', kind: '出租车', colors: [0xe6b422, 0xe0a81c] };
 
 export const patrol: VehicleSpec = {
-  ...sedan, livery: 'police', name: '巡逻车', kind: '警车', colors: [0xf1f2f0],
+  ...sedan, livery: 'police', name: '巡逻车', kind: '警车', colors: [0x14171a],
   mass: 1620, topSpeed: 226, pull: 7.6, powerSpeed: 21, gripF: 1.34, gripR: 1.44, brake: 15,
 };
 export const interceptor: VehicleSpec = {
-  ...sport, livery: 'police', name: '追击车', kind: '警车', colors: [0xf1f2f0],
+  ...sport, livery: 'police', name: '追击车', kind: '警车', colors: [0x14171a],
   mass: 1500, topSpeed: 292, pull: 10.6, drive: 'awd', gripF: 1.48, gripR: 1.58, slide: 0.55,
 };
 export const swat: VehicleSpec = {

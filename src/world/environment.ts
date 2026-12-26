@@ -132,20 +132,27 @@ const MOUNTAIN_VERT = /* glsl */ `
   attribute float haze; attribute vec3 color; varying vec3 vCol; varying vec3 vNor; varying vec3 vDir; varying float vHaze;
   void main() { vCol = color; vNor = normal; vHaze = haze; vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const MOUNTAIN_FRAG = /* glsl */ `
-  uniform vec3 airSun, airBeam, airSky, uFog, uFar; uniform vec4 airT; uniform float uThick; varying vec3 vCol; varying vec3 vNor; varying vec3 vDir; varying float vHaze;
+  uniform vec3 airSun, airBeam, airSky, airWarm, airCool, uFog, uFar, uAir; uniform vec4 airT; uniform float uDense; varying vec3 vCol; varying vec3 vNor; varying vec3 vDir; varying float vHaze;
   void main() {
     float sun = max(0.0, dot(normalize(vNor), airSun));
     vec3 c = vCol * (vec3(0.42, 0.46, 0.62) * airSky + sun * vec3(1.75, 1.75, 1.2) * airBeam + airT.y * 0.5);
     float side = dot(normalize(vDir.xz), normalize(airSun.xz + 1e-4));
     vec3 f = mix(uFar, uFog, smoothstep(-0.6, 0.95, side) * 0.7);
-    c = mix(c, f, clamp(vHaze + uThick, 0.0, 1.0));
+    // 起雾下雨时，远山不能比近处的山头更清楚：按和近景同一条雾公式算一遍，取浓的
+    vec3 to = vDir - cameraPosition;
+    float fk = length(to) * uDense * mix(1.0, 0.5, smoothstep(20.0, 190.0, vDir.y));
+    float thick = 1.0 - exp(-fk * fk);
+    vec3 fv = normalize(to);
+    vec3 near = mix(uAir, uAir * airWarm, pow(max(dot(fv, airSun), 0.0), 4.0));
+    near = mix(near, uAir * airCool, smoothstep(0.25, -0.75, dot(normalize(fv.xz + 1e-4), normalize(airSun.xz + 1e-4))));
+    c = mix(c, mix(f, near * (1.0 + airT.y * 1.6), smoothstep(0.55, 0.95, thick)), max(vHaze, thick));
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
 function farMountains() {
   const group = new Group();
-  const mat = new ShaderMaterial({ side: 2, fog: false, vertexShader: MOUNTAIN_VERT, fragmentShader: MOUNTAIN_FRAG, uniforms: { ...airUniforms(), uFog: { value: new Color() }, uFar: { value: new Color() }, uThick: { value: 0 } } });
+  const mat = new ShaderMaterial({ side: 2, fog: false, vertexShader: MOUNTAIN_VERT, fragmentShader: MOUNTAIN_FRAG, uniforms: { ...airUniforms(), uFog: { value: new Color() }, uFar: { value: new Color() }, uAir: { value: new Color() }, uDense: { value: 0 } } });
   for (const [r0, r1, h0, h1, seed, na, nr, haze] of [[1240, 2050, 30, 290, 3, 520, 26, 0.34], [2100, 3300, 160, 640, 9, 220, 12, 0.7]] as const) {
     const pos: number[] = [];
     const col: number[] = [];
@@ -377,7 +384,7 @@ export class Environment {
     const far = this.far.mat.uniforms;
     far.uFog.value.copy(m.c.hor).lerp(m.c.fog, 0.35 + 0.65 * m.gloom);
     far.uFar.value.copy(COOL).lerp(m.c.fog, m.gloom).multiplyScalar(lum(m.c.fog) / 0.53 * (1 - 0.2 * m.night));
-    far.uThick.value = Math.min(1, (m.dense - 0.00072) * 130);
+    far.uAir.value.copy(m.c.fog); far.uDense.value = m.dense;
     this.far.floor.color.setRGB(0.114 * AIR.sky.x, 0.195 * AIR.sky.y, 0.072 * AIR.sky.z).lerp(m.c.fog, 0.2);
 
     // 环境反射

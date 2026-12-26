@@ -335,7 +335,8 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
   const R = (part: Geo, u0: number, u1: number, v0: number, v1: number, col: RGB, off = 0.008) => patch(part, rear, Math.min(u0, u1), Math.max(u0, u1), v0, v1, 8, 2, col, off, true);
   const plate = (f: Surf, v: number, sgn: number) => {
     const p = f(0, v);
-    parts.metal.box(p[0], p[1] - 0.06, p[2] + sgn * 0.02, 0.44, 0.13, 0.02, 0, rgb(0x1f56b8), { bottom: true });
+    parts.metal.box(p[0], p[1] - 0.06, p[2] + sgn * 0.02, 0.4, 0.17, 0.02, 0, rgb(0xe9e7db), { bottom: true });
+    parts.metal.box(p[0], p[1] + 0.0, p[2] + sgn * 0.026, 0.3, 0.055, 0.02, 0, rgb(0x23324f), { bottom: true });
   };
   if (style === 'sport') {
     F(t, -0.62, 0.62, 0.06, 0.34, BLACK); F(t, -0.96, -0.7, 0.1, 0.36, BLACK); F(t, 0.7, 0.96, 0.1, 0.36, BLACK);
@@ -421,25 +422,28 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
     const mid = (zb + zc) / 2;
     if (spec.livery === 'taxi') {
       cab.trim.box(0, roof + 0.03, mid + 0.2, 0.62, 0.17, 0.2, 0, rgb(0xf6f4ec), { bottom: true });
-      sideP(t, -H + 0.35, H - 0.45, 0.1, 0.3, rgb(0xf3efe2), 0.007, 20, 1);
+      const w = Math.min(0.55, (zF - zR) * 0.3);
+      for (const sx of [1, -1]) {
+        for (const [z0, v0, v1, hw, u0] of [[(zF + zR) / 2 + 0.42, 0.4, 0.72, w * 0.62, 0], [(zF + zR) / 2 - 0.42, 0.44, 0.62, w * 0.72, 0.5]] as const) decalPatch(decal, (u, v) => side(sx, false)(z0 + (u - 0.5) * 2 * hw * -sx, lerp(v0, v1, v)), u0, 0);
+      }
     } else {
       const swat = spec.livery === 'swat';
-      const band = swat ? rgb(0xe9ecee) : rgb(0x1746a2);
-      sideP(t, zR, zF, 0.4, 0.74, band, 0.007, 14, 2);
-      sideP(t, -H + 0.12, H - 0.2, 0.88, 0.93, band, 0.007, 24, 1);
-      if (!swat) sideP(t, zR, zF, 0.33, 0.37, rgb(0xd8231a), 0.007, 14, 1);
+      const band = rgb(0xeceeee);
+      // 警车是黑白车：黑车身、白车门；特警车是深色车身一道白条
+      if (swat) { sideP(t, zR, zF, 0.4, 0.74, band, 0.007, 14, 2); sideP(t, -H + 0.12, H - 0.2, 0.88, 0.93, band, 0.007, 24, 1); }
+      else sideP(t, zR + 0.06, zF - 0.06, 0.1, 0.97, band, 0.007, 14, 5);
       const w = Math.min(0.62, (zF - zR) * 0.32);
       const zc0 = (zF + zR) / 2;
       const u0 = swat ? 0.5 : 0;
       for (const sx of [1, -1]) {
         const f: Surf = (u, v) => side(sx, false)(zc0 + (u - 0.5) * 2 * w * -sx, lerp(0.42, 0.72, v));
-        decalPatch(decal, f, u0, sx);
+        decalPatch(decal, f, u0, 2);
       }
       cab.trim.box(0, roof + 0.02, mid + 0.1, spec.width * 0.6, 0.07, 0.34, 0, BLACK, { bottom: true });
       // 车顶的字给航拍视角看
       const rw = half * 0.8;
       const rf: Surf = (u, v) => [(0.5 - u) * 2 * rw, roof + 0.056, mid - 0.62 + (v - 0.5) * rw];
-      if (style !== 'sport') decalPatch(decal, rf, u0, 1, swat ? 0 : 0.5);
+      if (style !== 'sport') decalPatch(decal, rf, u0, 1);
     }
   }
   const shell: Shell = {
@@ -447,8 +451,8 @@ function buildCar(spec: VehicleSpec, sh: CarShape) {
   };
   return { parts, cab, decal, shell };
 }
-/** 带贴图坐标的薄片；字图集：左半“警察”，右半“特警”；下排白字、上排蓝字 */
-function decalPatch(g: Geo, f: Surf, u0: number, sx: number, v0 = 0) {
+/** 带贴图坐标的薄片；字图集三排（自下而上）：0 出租车，1 白字，2 深字；左列 POLICE，右列 SWAT */
+function decalPatch(g: Geo, f: Surf, u0: number, row: 0 | 1 | 2) {
   const base = g.count;
   const n = 6;
   const e = 1e-3;
@@ -460,9 +464,8 @@ function decalPatch(g: Geo, f: Surf, u0: number, sx: number, v0 = 0) {
     const ny = (a[2] - b[2]) * (c[0] - d[0]) - (a[0] - b[0]) * (c[2] - d[2]);
     const nz = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
     const l = Math.hypot(nx, ny, nz) || 1;
-    g.v(p[0] + (nx / l) * 0.014, p[1] + (ny / l) * 0.014, p[2] + (nz / l) * 0.014, nx / l, ny / l, nz / l, u0 + u * 0.5, v0 + j * 0.5);
+    g.v(p[0] + (nx / l) * 0.014, p[1] + (ny / l) * 0.014, p[2] + (nz / l) * 0.014, nx / l, ny / l, nz / l, u0 + u * 0.5, (row + j) / 3);
   }
-  void sx;
   const w = n + 1;
   for (let i = 0; i < n; i++) { const k = base + i; g.idx.push(k, k + 1, k + w, k + 1, k + w + 1, k + w); }
 }

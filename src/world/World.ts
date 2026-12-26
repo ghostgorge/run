@@ -158,7 +158,7 @@ export class World {
       marking: std(null, 0.8, { color: new Color(0xe9e6da), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       metal: lit(std(null, 0.48, { metalness: 0.45 })),
       painted: std(null, 0.62),
-      lantern: std(null, 0.6, { color: new Color(0xd03a22), emissive: new Color(0xff3a14), emissiveIntensity: 0.9 }),
+      lantern: std(null, 0.5, { color: new Color(0xf3dcb0), emissive: new Color(0xffc46a), emissiveIntensity: 0.5 }),
       tile: std(roof.map, 0.86, { normalMap: normalFrom(roof.relief, 3) }),
       billboard: std(billboardTexture(), 0.55, { emissive: new Color(0xffffff), emissiveIntensity: 0.12 }),
       roadsign: std(roadSignTexture(), 0.5),
@@ -167,7 +167,7 @@ export class World {
       shop: facade(shopTexture(), 'shop', 1),
       blade: std(blade, 0.5, { emissive: new Color(0xffffff), emissiveMap: blade, emissiveIntensity: 0.55 }),
     };
-    this.signs.push([mats.lantern as MeshStandardMaterial, 0.9, 2.6], [mats.billboard as MeshStandardMaterial, 0.12, 0.95], [mats.blade as MeshStandardMaterial, 0.55, 2.1]);
+    this.signs.push([mats.lantern as MeshStandardMaterial, 0.35, 3.4], [mats.billboard as MeshStandardMaterial, 0.12, 0.95], [mats.blade as MeshStandardMaterial, 0.55, 2.1]);
     (mats.billboard as MeshStandardMaterial).emissiveMap = (mats.billboard as MeshStandardMaterial).map;
     for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = weather(std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9), k === 'dirt' ? { scale: 1.6, bump: 0.9, blotch: 0.3 } : { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28, pool: 1 });
     for (const s of ['glass', 'office', 'resid', 'brick', 'plaster', 'metal'] as const) mats[`facade_${s}`] = facade(facadeTexture(s), s === 'glass' ? 'tower' : s === 'metal' ? 'none' : 'flat');

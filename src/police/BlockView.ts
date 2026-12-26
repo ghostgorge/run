@@ -48,9 +48,9 @@ function signTexture() {
   g.fillStyle = '#fff';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = '900 82px "PingFang SC","Microsoft YaHei","Noto Sans SC","WenQuanYi Zen Hei",sans-serif';
-  g.fillText('停车', 128, 84);
-  g.fillText('检查', 128, 178);
+  g.font = '700 100px "Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif';
+  g.fillText('STOP', 128, 88);
+  g.fillText('POLICE', 128, 182, 214);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   return t;

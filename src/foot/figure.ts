@@ -125,8 +125,8 @@ function label(text: string) {
     g.fillStyle = '#f2f4f2';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = '900 84px "PingFang SC","Microsoft YaHei","Noto Sans SC","WenQuanYi Zen Hei",sans-serif';
-    g.fillText(text, 128, 50, 240);
+    g.font = '700 98px "Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif';
+    g.fillText(text, 128, 52, 240);
     const t = new CanvasTexture(c);
     t.colorSpace = SRGBColorSpace;
     m = new MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.3, roughness: 0.6 });
