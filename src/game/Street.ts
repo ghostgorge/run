@@ -465,6 +465,7 @@ export class Street {
       for (const c of this.crowd.list) if (c.mode === 'walk' && this.on && c.walker.pos.distanceTo(player.pos) < 5.5) n++;
       player.blended = n >= 2;
     }
+    people.eye.copy(g.rig.camera.position);
     people.begin();
     if (this.on) {
       const s = player.pose(this.input, g.pursuit.isBusted);

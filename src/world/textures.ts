@@ -160,21 +160,25 @@ export function dirtTexture() {
   dirt(ctx, 512, 512, 78, false);
   return texture(c);
 }
-export function sidewalkTexture() {
-  const [c, ctx] = canvas(256, 256); // 3 米
+export function sidewalkTexture(): { map: CanvasTexture; relief: HTMLCanvasElement } {
+  const [c, ctx] = canvas(512, 512); // 3 米
+  const [hc, hx] = canvas(512, 512);
   const r = makeRng(3);
-  const n = 6;
-  const s = 256 / n;
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const v = range(r, -7, 7);
-    ctx.fillStyle = `rgb(${172 + v},${165 + v},${153 + v})`;
-    ctx.fillRect(i * s, j * s, s, s);
-    ctx.strokeStyle = 'rgba(80,74,66,0.42)';
-    ctx.lineWidth = 1.4;
-    ctx.strokeRect(i * s + 0.5, j * s + 0.5, s, s);
+  hx.fillStyle = 'rgb(70,70,70)'; hx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = '#7f776b'; ctx.fillRect(0, 0, 512, 512);
+  // 人字错缝的长条砖，每两行夹一道深色
+  const bw = 512 / 6; const bh = 512 / 12;
+  for (let j = 0; j < 12; j++) for (let i = -1; i < 7; i++) {
+    const x = i * bw + (j % 2 ? bw / 2 : 0);
+    const v = range(r, -12, 12);
+    const dark = j % 6 === 0;
+    ctx.fillStyle = dark ? `rgb(${128 + v},${112 + v},${100 + v})` : `rgb(${183 + v},${175 + v},${162 + v})`;
+    const at = (q: number) => { ctx.fillRect(q + 1.6, j * bh + 1.6, bw - 3.2, bh - 3.2); const h = 150 + v; hx.fillStyle = `rgb(${h},${h},${h})`; hx.fillRect(q + 2, j * bh + 2, bw - 4, bh - 4); };
+    at(x);
   }
-  speckle(ctx, 256, 256, r, 1500, ['rgba(60,56,50,0.12)', 'rgba(255,250,240,0.14)']);
-  return texture(c);
+  speckle(ctx, 512, 512, r, 5000, ['rgba(60,56,50,0.12)', 'rgba(255,250,240,0.14)']);
+  blotch(ctx, 512, 512, r, 10, 'rgba(60,52,44,0.1)', 30, 120);
+  return { map: texture(c), relief: hc };
 }
 export function concreteTexture() {
   const [c, ctx] = canvas(256, 256); // 6 米
@@ -191,7 +195,7 @@ export function concreteTexture() {
 
 // ───────────────────────── 楼面 ─────────────────────────
 
-export interface FacadeMaps { map: CanvasTexture; rough: CanvasTexture; glow: CanvasTexture }
+export interface FacadeMaps { map: CanvasTexture; rough: CanvasTexture; glow: CanvasTexture; relief: HTMLCanvasElement }
 export type FacadeStyle = 'glass' | 'office' | 'resid' | 'brick' | 'plaster' | 'metal';
 
 /** 8 开间 × 8 层，每格 3.2 × 3.3 米 */
@@ -200,108 +204,131 @@ export function facadeTexture(style: FacadeStyle): FacadeMaps {
   const [c, ctx] = canvas(S, S);
   const [rc, rx] = canvas(512, 512);
   const [gc, gx] = canvas(512, 512);
+  const [hc, hx] = canvas(S, S);
   const r = makeRng(style.length * 97 + style.charCodeAt(0));
   rx.scale(0.5, 0.5);
   gx.scale(0.5, 0.5);
-  // 粗糙度放 G 通道，金属度放 B 通道
-  const surf = (x: number, y: number, w: number, h: number, rough: number, metal: number) => {
-    rx.fillStyle = `rgb(0,${Math.round(rough * 255)},${Math.round(metal * 255)})`;
+  // 红：玻璃（1 透明，0.6 拉着窗帘）；绿：粗糙度；蓝：金属度
+  const surf = (x: number, y: number, w: number, h: number, rough: number, metal: number, glass = 0) => {
+    rx.fillStyle = `rgb(${Math.round(glass * 255)},${Math.round(rough * 255)},${Math.round(metal * 255)})`;
     rx.fillRect(x, y, w, h);
   };
+  /** 高低：128 为墙面，越大越凸 */
+  const relief = (x: number, y: number, w: number, h: number, v: number) => { hx.fillStyle = `rgb(${v},${v},${v})`; hx.fillRect(x, y, w, h); };
+  /** 凸出的构件：颜色、起伏、下方阴影一起画 */
+  const slab = (x: number, y: number, w: number, h: number, color: string, v = 215, shade = 0.3) => {
+    ctx.fillStyle = `rgba(30,24,20,${shade})`; ctx.fillRect(x, y + h, w, 5);
+    ctx.fillStyle = color; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x, y, w, 2);
+    relief(x, y, w, h, v);
+    surf(x, y, w, h, 0.85, 0);
+  };
   surf(0, 0, S, S, 0.86, 0);
+  relief(0, 0, S, S, 128);
   gx.fillStyle = '#000';
   gx.fillRect(0, 0, S, S);
   const n = 8;
   const q = S / n;
-  const wall = { glass: '#8fa6b4', office: '#e4ddd0', resid: '#efe6d6', brick: '#b5654a', plaster: '#f4eee0', metal: '#c3cbd0' }[style];
+  const wall = { glass: '#8fa6b4', office: '#e0d8ca', resid: '#ece2d2', brick: '#a85a42', plaster: '#f2ebdc', metal: '#c3cbd0' }[style];
   ctx.fillStyle = wall;
   ctx.fillRect(0, 0, S, S);
-  blotch(ctx, S, S, r, 24, 'rgba(70,60,50,0.07)', 60, 200);
+  blotch(ctx, S, S, r, 30, 'rgba(70,60,50,0.08)', 60, 200);
   if (style === 'brick') {
-    for (let y = 0; y < S; y += 9) for (let x = (y / 9) % 2 ? -12 : 0; x < S; x += 24) {
-      const v = range(r, -16, 16);
-      ctx.fillStyle = `rgba(${150 + v},${74 + v * 0.7},${52 + v * 0.5},0.75)`;
-      ctx.fillRect(x + 1, y + 1, 22, 7);
+    relief(0, 0, S, S, 104);
+    ctx.fillStyle = 'rgba(214,196,176,0.55)';
+    ctx.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 8) for (let x = (y / 8) % 2 ? -12 : 0; x < S; x += 24) {
+      const v = range(r, -20, 20);
+      ctx.fillStyle = `rgb(${158 + v},${82 + v * 0.7},${60 + v * 0.5})`;
+      ctx.fillRect(x + 1, y + 1, 22, 6.4);
+      relief(x + 1, y + 1, 22, 6.4, 132 + v * 0.4);
     }
   }
   if (style === 'metal') {
     for (let x = 0; x < S; x += 16) {
       ctx.fillStyle = 'rgba(40,50,58,0.2)'; ctx.fillRect(x, 0, 5, S);
       ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x + 7, 0, 4, S);
+      relief(x, 0, 6, S, 70); relief(x + 6, 0, 2, S, 110); relief(x + 8, 0, 5, S, 170);
     }
     surf(0, 0, S, S, 0.5, 0.35);
     ctx.fillStyle = 'rgba(120,60,30,0.12)';
     for (let i = 0; i < 40; i++) ctx.fillRect(r() * S, r() * S, 3 + r() * 6, 30 + r() * 120);
-    return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc) };
+    return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc), relief: hc };
   }
+  // 雨水从窗台两端往下淌出的水痕
+  const streak = (x: number, y: number) => { const g = ctx.createLinearGradient(0, y, 0, y + 46); g.addColorStop(0, 'rgba(60,52,44,0.24)'); g.addColorStop(1, 'rgba(60,52,44,0)'); ctx.fillStyle = g; ctx.fillRect(x, y, 5, 46); };
   const pane = (x: number, y: number, w: number, h: number, lit: boolean) => {
     const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
-    if (lit) { g.addColorStop(0, '#c99a5a'); g.addColorStop(1, '#8f6a3c'); } else {
-      const v = r();
-      const l = style === 'glass' ? 20 : 0;
-      g.addColorStop(0, `hsl(${200 + v * 14},${24 + v * 8}%,${40 + v * 12 + l}%)`);
-      g.addColorStop(1, `hsl(${206 + v * 10},24%,${26 + v * 8 + l}%)`);
-    }
+    const v = r();
+    const l = style === 'glass' ? 20 : 0;
+    g.addColorStop(0, `hsl(${200 + v * 14},${24 + v * 8}%,${40 + v * 12 + l}%)`);
+    g.addColorStop(1, `hsl(${206 + v * 10},24%,${26 + v * 8 + l}%)`);
     ctx.fillStyle = g;
     ctx.fillRect(x, y, w, h);
-    surf(x, y, w, h, 0.1, style === 'glass' ? 0.9 : 0.6);
-    if (lit) { gx.fillStyle = pick(r, ['#ffc36b', '#ffd694', '#ffb255']); gx.fillRect(x, y, w, h); }
-    // 窗帘
-    if (style !== 'glass' && r() < 0.4) {
-      ctx.fillStyle = pick(r, ['rgba(238,226,204,0.6)', 'rgba(200,120,96,0.45)', 'rgba(120,150,160,0.5)']);
-      ctx.fillRect(x, y, w * range(r, 0.2, 0.5), h);
+    surf(x, y, w, h, 0.08, style === 'glass' ? 0.9 : 0, 1);
+    relief(x, y, w, h, style === 'glass' ? 120 : 62);
+    if (lit) { gx.fillStyle = '#fff'; gx.fillRect(x, y, w, h); }
+    if (style !== 'glass' && r() < 0.42) {
+      const cw = w * range(r, 0.2, 0.5);
+      const hue = pick(r, ['238,226,204', '206,130,104', '128,156,166', '214,196,150', '236,236,230']);
+      ctx.fillStyle = `rgb(${hue})`;
+      ctx.fillRect(x, y, cw, h);
+      for (let k = 0; k < cw; k += 7) { ctx.fillStyle = 'rgba(40,30,24,0.2)'; ctx.fillRect(x + k, y, 3, h); }
+      surf(x, y, cw, h, 0.12, 0, 0.6);
     }
+  };
+  const frame = (x: number, y: number, w: number, h: number, t: number, color: string, bars: [number, number]) => {
+    ctx.fillStyle = color;
+    const bar = (bx: number, by: number, bw: number, bh: number) => { ctx.fillRect(bx, by, bw, bh); relief(bx, by, bw, bh, 150); surf(bx, by, bw, bh, 0.5, 0); };
+    bar(x, y, w, t); bar(x, y + h - t, w, t); bar(x, y, t, h); bar(x + w - t, y, t, h);
+    for (let k = 1; k <= bars[0]; k++) bar(x + (w * k) / (bars[0] + 1) - t * 0.35, y, t * 0.7, h);
+    for (let k = 1; k <= bars[1]; k++) bar(x, y + (h * k) / (bars[1] + 1) - t * 0.35, w, t * 0.7);
   };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = i * q;
     const y = j * q;
-    const lit = r() < 0.06;
+    const lit = r() < 0.11;
     if (style === 'glass') {
-      pane(x, y, q, q, r() < 0.02);
-      ctx.fillStyle = 'rgba(205,218,226,0.85)';
-      ctx.fillRect(x, y, 5, q);
-      ctx.fillStyle = 'rgba(96,116,130,0.9)';
-      ctx.fillRect(x, y + q - 26, q, 26);
-      ctx.fillStyle = 'rgba(205,218,226,0.6)';
-      ctx.fillRect(x + q / 2 - 1.5, y, 3, q - 26);
-      surf(x, y, 5, q, 0.4, 0.4);
+      pane(x, y, q, q, r() < 0.05);
+      ctx.fillStyle = 'rgba(96,116,130,0.95)'; ctx.fillRect(x, y + q - 24, q, 24); surf(x, y + q - 24, q, 24, 0.22, 0.85); relief(x, y + q - 24, q, 24, 128);
+      for (const [bx, by, bw, bh] of [[x, y, 5, q], [x + q / 2 - 1.5, y, 3, q], [x, y + q - 26, q, 3], [x, y + q - 3, q, 3]]) { ctx.fillStyle = 'rgb(196,208,216)'; ctx.fillRect(bx, by, bw, bh); relief(bx, by, bw, bh, 190); surf(bx, by, bw, bh, 0.35, 0.6); }
     } else if (style === 'office') {
-      pane(x + 16, y + 22, q - 32, 74, lit);
-      ctx.fillStyle = 'rgba(70,62,52,0.55)'; ctx.fillRect(x + 16, y + 18, q - 32, 5);
-      ctx.fillStyle = '#d3cabb'; ctx.fillRect(x + 10, y + 96, q - 20, 7);
-      ctx.fillStyle = 'rgba(40,40,44,0.85)'; ctx.fillRect(x + q / 2 - 2, y + 22, 4, 74);
-      ctx.fillStyle = 'rgba(120,108,92,0.22)'; ctx.fillRect(x, y, 7, q);
+      pane(x + 16, y + 20, q - 32, 78, lit);
+      frame(x + 14, y + 18, q - 28, 82, 4, '#3b3d40', [2, 0]);
+      slab(x + 8, y + 100, q - 16, 7, '#d6ccbc');
+      slab(x, y, 8, q, '#d2c8b8', 200, 0);
+      slab(x, y + q - 8, q, 6, '#cabfae', 190, 0.18);
+      if (r() < 0.4) streak(x + 12, y + 108);
     } else if (style === 'resid') {
       if (i % 2 === 0) {
-        // 阳台
-        pane(x + 12, y + 16, q - 18, 84, lit);
-        ctx.fillStyle = '#cdbfa8'; ctx.fillRect(x + 4, y + 78, q - 6, 34);
-        ctx.fillStyle = 'rgba(70,58,44,0.35)'; ctx.fillRect(x + 4, y + 110, q - 6, 7);
-        ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(x + 4, y + 78, q - 6, 4);
-        surf(x + 4, y + 78, q - 6, 40, 0.85, 0);
-        if (r() < 0.55) for (let k = 0; k < 4; k++) { ctx.fillStyle = pick(r, ['#c5523f', '#e9e2d2', '#3d6f8e', '#e3b04b']); ctx.fillRect(x + 20 + k * 22, y + 40, 14, 26 + r() * 10); }
+        // 阳台门窗；栏板由真实几何体给出
+        pane(x + 14, y + 14, q - 22, 102, lit);
+        frame(x + 12, y + 12, q - 18, 106, 5, '#e9e7e0', [2, 0]);
       } else {
-        pane(x + 32, y + 24, q - 64, 66, lit);
-        ctx.strokeStyle = 'rgba(250,250,245,0.9)'; ctx.lineWidth = 4; ctx.strokeRect(x + 32, y + 24, q - 64, 66);
-        ctx.fillStyle = 'rgba(250,250,245,0.9)'; ctx.fillRect(x + q / 2 - 2, y + 24, 4, 66);
-        if (r() < 0.6) { ctx.fillStyle = '#dcdcd6'; ctx.fillRect(x + 82, y + 98, 38, 24); ctx.fillStyle = 'rgba(50,50,50,0.5)'; ctx.fillRect(x + 88, y + 102, 18, 16); }
+        pane(x + 30, y + 24, q - 60, 68, lit);
+        frame(x + 28, y + 22, q - 56, 72, 5, '#f1efe8', [1, 0]);
+        slab(x + 24, y + 95, q - 48, 6, '#d9cebc');
+        if (r() < 0.5) streak(x + 26, y + 101);
       }
+      slab(x, y + q - 6, q, 5, '#dacfbd', 180, 0.14);
     } else if (style === 'brick') {
-      pane(x + 34, y + 20, q - 68, 76, lit);
-      ctx.strokeStyle = '#e9e0cc'; ctx.lineWidth = 6; ctx.strokeRect(x + 34, y + 20, q - 68, 76);
-      ctx.fillStyle = '#e9e0cc'; ctx.fillRect(x + 28, y + 96, q - 56, 8); ctx.fillRect(x + q / 2 - 2, y + 20, 4, 76); ctx.fillRect(x + 34, y + 50, q - 68, 4);
+      pane(x + 34, y + 20, q - 68, 78, lit);
+      frame(x + 32, y + 18, q - 64, 82, 5, '#efe8d8', [1, 1]);
+      slab(x + 26, y + 100, q - 52, 8, '#e4dac6');
+      slab(x + 28, y + 8, q - 56, 9, '#dccfb8', 200);
+      if (r() < 0.5) streak(x + 28, y + 108);
     } else {
       // 白墙木窗
       if (r() < 0.8) {
-        pane(x + 38, y + 34, q - 76, 56, lit);
-        ctx.strokeStyle = '#6e4a30'; ctx.lineWidth = 6; ctx.strokeRect(x + 38, y + 34, q - 76, 56);
-        ctx.fillStyle = '#6e4a30';
-        for (let k = 1; k < 4; k++) ctx.fillRect(x + 38 + ((q - 76) * k) / 4 - 1, y + 34, 2.4, 56);
+        pane(x + 36, y + 32, q - 72, 60, lit);
+        frame(x + 34, y + 30, q - 68, 64, 6, '#6e4a30', [3, 1]);
+        slab(x + 30, y + 94, q - 60, 6, '#7c5638');
+        if (r() < 0.5) for (const sx of [x + 12, x + q - 34]) { ctx.fillStyle = '#7a5136'; ctx.fillRect(sx, y + 32, 20, 60); relief(sx, y + 32, 20, 60, 180); for (let k = 0; k < 9; k++) { ctx.fillStyle = 'rgba(40,24,14,0.4)'; ctx.fillRect(sx + 3, y + 36 + k * 6, 14, 2); relief(sx + 3, y + 36 + k * 6, 14, 2, 140); } }
       }
-      ctx.fillStyle = 'rgba(90,60,38,0.55)'; ctx.fillRect(x, y + q - 7, q, 7);
+      slab(x, y + q - 7, q, 7, '#8a664a', 200, 0.1);
     }
   }
-  return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc) };
+  return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc), relief: hc };
 }
 
 const SHOPS: [string, string, string][] = [
@@ -310,72 +337,101 @@ const SHOPS: [string, string, string][] = [
   ['手机维修', '#1558b0', '#fff'], ['生鲜超市', '#2f8f3a', '#fff'], ['烧 烤', '#2a1712', '#ff9a3c'], ['宾 馆', '#5a1f4d', '#ffd9a0'],
   ['修车洗车', '#d9480f', '#fff'], ['水果店', '#ffd84a', '#1d6b2b'], ['旧书店', '#3f4a3c', '#efe6cf'], ['早 点', '#fff4dc', '#b3261e'],
 ];
-/** 底商：每行 8 间，每间 4 × 4 米 */
+/** 底商：每行 8 间，每间 4 × 4 米；玻璃后面的店堂由着色器画 */
 export function shopTexture(): FacadeMaps {
   const [c, ctx] = canvas(2048, 512);
   const [rc, rx] = canvas(1024, 256);
   const [gc, gx] = canvas(1024, 256);
+  const [hc, hx] = canvas(2048, 512);
   rx.scale(0.5, 0.5);
   gx.scale(0.5, 0.5);
   rx.fillStyle = 'rgb(0,215,0)';
   rx.fillRect(0, 0, 2048, 512);
   gx.fillStyle = '#000';
   gx.fillRect(0, 0, 2048, 512);
+  hx.fillStyle = 'rgb(128,128,128)';
+  hx.fillRect(0, 0, 2048, 512);
   const r = makeRng(41);
+  const put = (x: number, y: number, w: number, h: number, color: string, v: number, surf: string) => {
+    ctx.fillStyle = color; ctx.fillRect(x, y, w, h);
+    hx.fillStyle = `rgb(${v},${v},${v})`; hx.fillRect(x, y, w, h);
+    rx.fillStyle = surf; rx.fillRect(x, y, w, h);
+  };
   SHOPS.forEach(([name, bg, fg], k) => {
     const x = (k % 8) * 256;
     const y = Math.floor(k / 8) * 256;
-    ctx.fillStyle = pick(r, ['#d8d0c2', '#bdb4a6', '#cfc6b8']);
-    ctx.fillRect(x, y, 256, 256);
-    // 店内与橱窗
-    const g = ctx.createLinearGradient(x, y + 90, x, y + 256);
-    const hue = 24 + r() * 26;
-    g.addColorStop(0, `hsl(${hue},${12 + r() * 14}%,${34 + r() * 12}%)`); g.addColorStop(1, `hsl(${hue + 10},14%,${17 + r() * 8}%)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(x + 12, y + 84, 232, 160);
-    for (let i = 0; i < 16; i++) { ctx.fillStyle = `hsla(${r() * 360},45%,55%,0.4)`; ctx.fillRect(x + 20 + r() * 200, y + 130 + r() * 80, 8 + r() * 22, 8 + r() * 22); }
-    ctx.fillStyle = '#e9e6de';
-    for (const d of [0, 78, 156, 228]) ctx.fillRect(x + 12 + d, y + 84, 5, 160);
-    ctx.fillRect(x + 12, y + 240, 232, 6);
-    rx.fillStyle = 'rgb(0,30,120)';
-    rx.fillRect(x + 12, y + 84, 232, 160);
-    const warm = gx.createLinearGradient(x, y + 86, x, y + 240);
-    warm.addColorStop(0, 'rgba(255,214,160,0.42)'); warm.addColorStop(1, 'rgba(255,190,120,0.06)');
-    gx.fillStyle = warm;
-    gx.fillRect(x + 14, y + 86, 228, 154);
-    // 招牌
-    ctx.fillStyle = bg;
-    ctx.fillRect(x + 4, y + 14, 248, 64);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(x + 4, y + 76, 248, 8);
-    ctx.fillStyle = fg;
-    ctx.font = `800 46px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(name, x + 128, y + 48, 230);
-    gx.fillStyle = 'rgba(255,255,255,0.85)';
-    gx.font = ctx.font;
-    gx.textAlign = 'center';
-    gx.textBaseline = 'middle';
-    gx.fillStyle = fg;
-    gx.fillText(name, x + 128, y + 48, 230);
+    put(x, y, 256, 256, pick(r, ['#cfc6b7', '#a89e90', '#b9aa98', '#8f8a84']), 150, 'rgb(0,200,0)');
+    const metal = pick(r, ['#2c2f33', '#d8d6cf', '#4a3a2c', '#6c7076']);
+    // 橱窗与门
+    put(x + 10, y + 86, 236, 162, metal, 170, 'rgb(0,110,120)');
+    const door = 1 + Math.floor(r() * 2);
+    const cols = [[14, 72], [92, 72], [170, 72]];
+    cols.forEach(([cx, cw], q) => {
+      put(x + cx, y + 90, cw, 150, '#18211f', 80, 'rgb(255,16,0)');
+      if (q === door) { put(x + cx + cw / 2 - 2, y + 90, 4, 150, metal, 170, 'rgb(0,110,120)'); for (const d of [-9, 6]) put(x + cx + cw / 2 + d, y + 158, 3, 34, '#d9dcdd', 220, 'rgb(0,60,230)'); } else {
+        put(x + cx, y + 210, cw, 34, metal, 165, 'rgb(0,140,60)');
+        // 玻璃上的贴字
+        if (r() < 0.75) {
+          ctx.fillStyle = pick(r, ['#e23a2c', '#f6f2e6', '#f0b429']); rx.fillStyle = 'rgb(0,150,0)';
+          const t = pick(r, ['特价', '新到', '营业', '外卖', '欢迎', '八折']);
+          for (const p of [ctx, rx]) { p.font = `800 26px ${FONT}`; p.textAlign = 'center'; p.textBaseline = 'middle'; p.fillText(t, x + cx + cw / 2, y + 128); }
+        }
+      }
+    });
+    // 招牌：凸出的灯箱
+    put(x + 4, y + 12, 248, 68, bg, 226, 'rgb(0,90,0)');
+    const g = ctx.createLinearGradient(0, y + 12, 0, y + 80);
+    g.addColorStop(0, 'rgba(255,255,255,0.16)'); g.addColorStop(0.5, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.22)');
+    ctx.fillStyle = g; ctx.fillRect(x + 4, y + 12, 248, 68);
+    ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(x + 4, y + 80, 248, 7);
+    ctx.strokeStyle = fg; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.strokeRect(x + 11, y + 19, 234, 54); ctx.globalAlpha = 1;
+    for (const p of [ctx, gx, hx]) {
+      p.fillStyle = p === hx ? 'rgb(255,255,255)' : fg;
+      p.font = `800 46px ${FONT}`;
+      p.textAlign = 'center';
+      p.textBaseline = 'middle';
+      p.fillText(name, x + 128, y + 48, 222);
+    }
+    gx.fillStyle = bg; gx.globalAlpha = 0.16; gx.fillRect(x + 4, y + 12, 248, 68); gx.globalAlpha = 1;
   });
-  return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc) };
+  return { map: texture(c), rough: texture(rc, { srgb: false }), glow: texture(gc), relief: hc };
 }
-export function tileTexture() {
-  const [c, ctx] = canvas(256, 256); // 4 米
+/** 竖招牌：8 块，每块 0.9 × 3.6 米 */
+export function bladeTexture() {
+  const [c, ctx] = canvas(1024, 512);
+  const list: [string, string, string][] = [['云岭茶楼', '#6b1f16', '#ffd98a'], ['江景酒店', '#16324f', '#ffe9c4'], ['夜来香歌厅', '#5a1746', '#ffc2e4'], ['老张烧烤', '#1d1512', '#ff9d42'], ['平安药房', '#f4f7f2', '#13824a'], ['蓝鲸网咖', '#0f2a3e', '#7fe6ff'], ['阿婆汤粉', '#e7b22a', '#5b1a0e'], ['澜江旅社', '#264034', '#f3ecd2']];
+  list.forEach(([t, bg, fg], k) => {
+    const x = k * 128;
+    ctx.fillStyle = bg; ctx.fillRect(x, 0, 128, 512);
+    ctx.strokeStyle = fg; ctx.lineWidth = 5; ctx.strokeRect(x + 9, 9, 110, 494);
+    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const n = t.length; const size = Math.min(92, 440 / n);
+    ctx.font = `800 ${size}px ${FONT}`;
+    [...t].forEach((q, i) => ctx.fillText(q, x + 64, 256 + (i - (n - 1) / 2) * (452 / n)));
+  });
+  return texture(c, { repeat: false });
+}
+export function tileTexture(): { map: CanvasTexture; relief: HTMLCanvasElement } {
+  const [c, ctx] = canvas(512, 512); // 4 米
+  const [hc, hx] = canvas(512, 512);
   const r = makeRng(23);
-  ctx.fillStyle = '#d8d4cc';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-    const v = range(r, -20, 20);
-    ctx.fillStyle = `rgb(${208 + v},${204 + v},${198 + v})`;
-    ctx.fillRect(x * 16, y * 16, 15, 15);
-    ctx.fillStyle = 'rgba(30,28,26,0.42)';
-    ctx.fillRect(x * 16, y * 16 + 12, 16, 4);
-    ctx.fillRect(x * 16 + 13, y * 16, 3, 16);
+  // 小青瓦：一垄凸、一垄凹，逐排叠压
+  for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+    const v = range(r, -22, 22);
+    const cx = x * 32;
+    const g = ctx.createLinearGradient(cx, 0, cx + 32, 0);
+    const b = 212 + v;
+    g.addColorStop(0, `rgb(${b * 0.6},${b * 0.6},${b * 0.6})`); g.addColorStop(0.35, `rgb(${b},${b},${b * 0.98})`); g.addColorStop(0.7, `rgb(${b * 0.86},${b * 0.86},${b * 0.85})`); g.addColorStop(1, `rgb(${b * 0.5},${b * 0.5},${b * 0.5})`);
+    ctx.fillStyle = g; ctx.fillRect(cx, y * 32, 32, 32);
+    ctx.fillStyle = 'rgba(20,18,16,0.5)'; ctx.fillRect(cx, y * 32 + 28, 32, 4);
+    const h = hx.createLinearGradient(cx, 0, cx + 32, 0);
+    const t = 90 + (y % 1);
+    h.addColorStop(0, `rgb(${t},${t},${t})`); h.addColorStop(0.45, 'rgb(230,230,230)'); h.addColorStop(1, `rgb(${t},${t},${t})`);
+    hx.fillStyle = h; hx.fillRect(cx, y * 32, 32, 32);
+    hx.fillStyle = 'rgba(0,0,0,0.45)'; hx.fillRect(cx, y * 32 + 28, 32, 4);
   }
-  return texture(c);
+  blotch(ctx, 512, 512, r, 14, 'rgba(70,84,50,0.16)', 30, 110);
+  return { map: texture(c), relief: hc };
 }
 /** 2×2 图集：楼顶与路边广告牌 */
 export function billboardTexture() {

@@ -1,13 +1,14 @@
 import {
-  BufferGeometry, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, Mesh, Quaternion, Vector3,
+  type BufferGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, type Material, Matrix4, Mesh, Quaternion, Vector3,
 } from 'three';
 import { Batcher, type BoxCollider, type CylCollider, Geo, rgb, type RGB } from '../core/geo';
-import { makeRng, noise2, pick, range, type Rng, smoothstep } from '../core/math';
+import { makeRng, noise2, pick, range, smoothstep } from '../core/math';
 import { INTERCHANGES, MOUNTAIN, riverDistance, riverHalf, riverX, WORLD_HALF } from './layout';
 import { type RoadNetwork, rightOf } from './network';
 import type { Terrain } from './terrain';
 import type { Footprints } from './footprints';
 import type { Field } from './fields';
+import { type TreeType, treeGeometry, tuftOf } from './foliage';
 import { isPark, PARK, PARK_LAKE } from './textures';
 
 const t = (hex: number, k = 1): RGB => { const c = rgb(hex); return [c[0] * k, c[1] * k, c[2] * k]; };
@@ -107,65 +108,6 @@ export function propGeometry(type: PropType): BufferGeometry {
 }
 
 // ───────────────────────── 树 ─────────────────────────
-
-type TreeType = 'broad' | 'pine' | 'poplar' | 'bush';
-function blob(g: Geo, x: number, y: number, z: number, r: number, sy: number, detail: number, lo: RGB, hi: RGB, rng: Rng) {
-  const ico = new IcosahedronGeometry(1, detail);
-  const p = ico.getAttribute('position');
-  const base = g.count;
-  const jitter = new Map<string, number>();
-  for (let i = 0; i < p.count; i++) {
-    const a = p.getX(i); const b = p.getY(i); const c = p.getZ(i);
-    const key = `${a.toFixed(3)},${b.toFixed(3)},${c.toFixed(3)}`;
-    let j = jitter.get(key);
-    if (j === undefined) jitter.set(key, (j = range(rng, 0.84, 1.12)));
-    const k = smoothstep(-0.9, 0.9, b);
-    const col: RGB = [lo[0] + (hi[0] - lo[0]) * k, lo[1] + (hi[1] - lo[1]) * k, lo[2] + (hi[2] - lo[2]) * k];
-    const l = Math.hypot(a, b / sy, c);
-    g.v(x + a * r * j, y + b * r * sy * j, z + c * r * j, a / l, b / sy / l, c / l, 0, 0, col);
-  }
-  for (let i = 0; i < p.count; i++) g.idx.push(base + i);
-}
-function treeGeometry(type: TreeType, lod: number): BufferGeometry {
-  const g = new Geo();
-  const r = makeRng(type.length * 31 + lod);
-  const bark = t(0x6d5138);
-  const det = lod ? 0 : 1;
-  if (type === 'broad') {
-    g.cyl(0, 0, 0, 0.26, 0.16, 3, lod ? 4 : 7, bark, false);
-    const lo = t(0x3b5a24); const hi = t(0x8fae45);
-    if (lod) blob(g, 0, 4.7, 0, 2.7, 0.95, 1, lo, hi, r);
-    else {
-      blob(g, 0, 5.1, 0, 2.2, 0.95, det, lo, hi, r);
-      blob(g, 1.25, 4.1, 0.6, 1.6, 0.9, det, lo, hi, r);
-      blob(g, -1.2, 4.3, 0.5, 1.6, 0.9, det, lo, hi, r);
-      blob(g, 0.1, 4, -1.3, 1.6, 0.9, det, lo, hi, r);
-    }
-  } else if (type === 'poplar') {
-    g.cyl(0, 0, 0, 0.2, 0.12, 2.4, lod ? 4 : 6, t(0x8a7a62), false);
-    blob(g, 0, 5.6, 0, 1.25, 3.2, 1, t(0x4a6a2a), t(0x9cb850), r);
-  } else if (type === 'pine') {
-    g.cyl(0, 0, 0, 0.22, 0.12, 2, lod ? 4 : 6, t(0x5b4330), false);
-    const lo = t(0x26421f); const hi = t(0x5a7a38);
-    for (const [y, rad, h] of lod ? [[1.4, 2, 7]] : [[1.3, 2.1, 3.2], [3, 1.65, 2.9], [4.7, 1.15, 2.6], [6.1, 0.65, 2]]) {
-      const n = lod ? 6 : 9;
-      const base = g.count;
-      for (let i = 0; i <= n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        const k = i % 2 && !lod ? 0.86 : 1;
-        g.v(Math.cos(a) * rad * k, y, Math.sin(a) * rad * k, Math.cos(a) * 0.8, 0.45, Math.sin(a) * 0.8, 0, 0, lo);
-        g.v(0, y + h, 0, Math.cos(a) * 0.5, 0.8, Math.sin(a) * 0.5, 0, 0, hi);
-      }
-      for (let i = 0; i < n; i++) g.idx.push(base + i * 2, base + i * 2 + 1, base + i * 2 + 2);
-      const c = g.v(0, y + 0.2, 0, 0, -1, 0, 0, 0, t(0x1c3016));
-      for (let i = 0; i < n; i++) g.idx.push(c, base + i * 2, base + i * 2 + 2);
-    }
-  } else {
-    blob(g, 0, 0.5, 0, 0.9, 0.75, det, t(0x3f5f28), t(0x86a544), r);
-    if (!lod) blob(g, 0.7, 0.4, 0.3, 0.6, 0.75, det, t(0x3f5f28), t(0x86a544), r);
-  }
-  return g.geometry();
-}
 
 export interface ParkedSpot { x: number; y: number; z: number; yaw: number }
 export interface PropsOut {
@@ -392,6 +334,7 @@ export function buildProps(
   }
   // 能躲人的地方：楼间空地和江边的成片灌木（单独的随机序列，不影响上面的布置）
   const r2 = makeRng(4021);
+  const r3 = makeRng(812);
   const thicket = (x: number, z: number, y: (x: number, z: number) => number) => {
     const n = 3 + Math.floor(r2() * 2);
     const a0 = r2() * 6.28;
@@ -439,8 +382,9 @@ export function buildProps(
         const y = p.y + 0.15;
         batch.get('concrete', x, z).box(x, y - 0.1, z, 2.8, 1, 0.8, yaw, t(0xd9d2c4));
         batch.get('painted', x, z).box(x, y + 0.88, z, 2.94, 0.1, 0.94, yaw, t(0xa9a295), { bottom: true });
-        const g = batch.get('painted', x, z);
-        for (const k of [-0.95, -0.32, 0.32, 0.95]) blob(g, x + p.tx * k, y + 0.98, z + p.tz * k, range(r2, 0.36, 0.46), 0.5, 0, t(0x4a6d2c), t(0x93b14c), r2);
+        const g = batch.get('foliage', x, z);
+        for (const k of [-1.02, -0.52, 0, 0.5, 1.02]) tuftOf(g, r3, x + p.tx * k, y + 1.02, z + p.tz * k, range(r3, 0.34, 0.44));
+        for (let k = 0; k < 52; k++) r2();
         boxes.push({ x, y: y + 0.44, z, hx: 1.4, hy: 0.52, hz: 0.42, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, kind: 'prop' });
       }
     }
@@ -468,7 +412,7 @@ export function buildProps(
   }
 
   // ───────── 实例化 ─────────
-  const CH = 260;
+  const CH = 180;
   const chunks = new Map<string, { type: string; items: number[] }>();
   treeList.forEach((q, i) => {
     const k = `${q.type}|${Math.floor(q.x / CH)}|${Math.floor(q.z / CH)}`;
@@ -588,9 +532,9 @@ export function buildProps(
     update(cam, time, dt) {
       for (const c of treeChunks) {
         const d = Math.hypot(cam.x - c.x, cam.z - c.z) - c.r;
-        c.near.visible = d < 150;
+        c.near.visible = d < 62;
         c.far.visible = !c.near.visible;
-        c.far.castShadow = d < 320;
+        c.far.castShadow = d < 230;
       }
       for (const s of small) s.mesh.visible = Math.hypot(cam.x - s.x, cam.z - s.z) - s.r < s.max;
       for (const b of blades) b.rotation.z = b.userData.phase + time * 0.9;

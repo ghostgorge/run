@@ -1,4 +1,4 @@
-import type { Group, Vector3 } from 'three';
+import { type Group, Vector3 } from 'three';
 import { Animator, type Stance } from './animate';
 import { Figure, type GunShape, type Outfit } from './figure';
 import type { Walker } from './Walker';
@@ -11,6 +11,8 @@ export class People {
   private readonly spare = new Map<string, Figure[]>();
   constructor(private readonly group: Group) {}
 
+  /** 镜头位置，决定用精细还是粗略的身体 */
+  readonly eye = new Vector3();
   begin() { for (const s of this.on.values()) s.seen = false; }
   draw(w: Walker, outfit: Outfit, gun: GunShape | null, stance: Stance, alpha: number, dt: number, visible: boolean): Figure {
     let s = this.on.get(w);
@@ -33,6 +35,7 @@ export class People {
     stance.yaw = w.prevYaw + d * alpha;
     anim.update(fig, stance, dt);
     const p = fig.root.position.lerpVectors(w.prev, w.pos, alpha);
+    fig.detail(p.distanceToSquared(this.eye) < 14 * 14);
     p.y += anim.sink;
     p.x += Math.sin(stance.yaw) * anim.shift;
     p.z += Math.cos(stance.yaw) * anim.shift;

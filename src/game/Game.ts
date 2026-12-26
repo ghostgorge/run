@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Matrix4, PCFShadowMap, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, Matrix4, PCFShadowMap, type PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 import { LaneGraph } from '../ai/LaneGraph';
 import { CameraRig } from '../camera/CameraRig';
 import { GameAudio } from '../core/audio';
@@ -7,6 +7,7 @@ import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { Physics, STEP_DT } from '../core/physics';
 import { settings } from '../core/settings';
 import { Effects } from '../fx/Effects';
+import { Post } from '../render/Post';
 import { Glows } from '../fx/Glows';
 import { BlockView } from '../police/BlockView';
 import { BLOCK_NAME, Pursuit } from '../police/Pursuit';
@@ -33,13 +34,16 @@ import type { Suspect } from '../police/suspect';
 
 export type Mode = 'loading' | 'garage' | 'drive' | 'pause' | 'map' | 'busted';
 const IDLE: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
-const QUALITY = { low: { ratio: 1, shadow: 1024, far: 200, cars: 16 }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24 }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30 } } as const;
+const QUALITY = { low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 0] }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24, grass: [14, 120] }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30, grass: [20, 150] } } as const;
 const CHIPS: Record<string, [number, number, number]> = { bench: [0.36, 0.2, 0.1], crate: [0.42, 0.28, 0.14], bale: [0.62, 0.45, 0.16], hydrant: [0.6, 0.1, 0.06], bin: [0.12, 0.3, 0.18], cone: [0.8, 0.2, 0.05] };
 const _m = new Matrix4();
 const _v = new Vector3();
 
 export class Game {
   readonly renderer: WebGLRenderer;
+  /** 后期处理；低画质时没有 */
+  private post: Post | null = null;
+  private grassFor = '';
   readonly scene = new Scene();
   readonly world = new World();
   readonly input: Input;
@@ -458,6 +462,10 @@ export class Game {
     this.env.setShadowQuality(q.shadow, q.far);
     if (!settings.autoScale) this.scale = 1;
     this.traffic.target = q.cars;
+    if (this.grassFor !== settings.quality) { this.grassFor = settings.quality; this.world.setGrass(q.grass[0], q.grass[1]); }
+    this.world.reach = settings.quality === 'low' ? 0.5 : settings.quality === 'high' ? 1.4 : 1;
+    this.post?.dispose();
+    this.post = settings.quality === 'low' ? null : new Post({ ao: true, rays: true, samples: settings.quality === 'high' ? 4 : 2 });
     this.resize();
   }
   private resize() {
@@ -530,9 +538,14 @@ export class Game {
     this.sound(driving);
     if (this.pursuit.known) this.pursuit.suspect = this.describe();
     if (driving || busted) this.hud(dt);
-    if (draw) { this.renderer.render(this.scene, cam); this.fx.afterRender(); }
+    if (draw) { this.paint(cam); this.fx.afterRender(); }
   }
 
+  private paint(cam: PerspectiveCamera) {
+    if (!this.post) { this.renderer.render(this.scene, cam); return; }
+    const fast = this.mode === 'drive' && !this.street.on && settings.shake ? smoothstep(30, 75, this.car.vel.length()) : 0;
+    this.post.render(this.renderer, this.scene, cam, { speed: fast, hurt: this.street.on ? clamp(0.45 - this.street.player.hp / 100, 0, 0.45) * 2 : 0, time: this.time });
+  }
   /** 停放车、车流、警车、路障：更新并绘制 */
   private others(dt: number, alpha: number, live: boolean) {
     const cam = this.rig.camera;

@@ -3,16 +3,16 @@ import {
   Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer,
 } from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
-import { fbm, noise2 } from '../core/math';
-import { WATER_Y, WORLD_HALF } from './layout';
+import { clamp01, fbm, lerp, noise2, smoothstep } from '../core/math';
+import { riverHalf, riverX, WATER_Y, WORLD_HALF } from './layout';
+import { SUN_DIR } from './sun';
 import { PARK_LAKE, waterNormal } from './textures';
 
-/** 傍晚的暖光：太阳在西南方，高度约 27 度 */
-export const SUN_DIR = new Vector3(-0.62, 0.5, 0.58).normalize();
-const HAZE = new Color(0xe9c9a6);
-const HORIZON = new Color(0xf2d3aa);
-const MIDSKY = new Color(0x8fb9d6);
-const ZENITH = new Color(0x3a76b4);
+export { SUN_DIR };
+const HAZE = new Color(0xe2c7ab);
+const HORIZON = new Color(0xefd2ae);
+const MIDSKY = new Color(0x86b4d8);
+const ZENITH = new Color(0x2c67ad);
 
 function skyMaterial() {
   return new ShaderMaterial({
@@ -33,36 +33,47 @@ function skyMaterial() {
       uniform vec3 uSun, uHorizon, uMid, uZenith;
       uniform float uTime, uDisc;
       varying vec3 vDir;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
       }
+      const mat2 R = mat2(0.8, 0.6, -0.6, 0.8);
       float fbm(vec2 p) {
         float s = 0.0, a = 0.5;
-        for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.07 + 11.3; a *= 0.5; }
+        for (int i = 0; i < 6; i++) { s += a * noise(p); p = R * p * 2.03 + 11.3; a *= 0.5; }
         return s;
       }
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
-        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.2, h));
-        col = mix(col, uZenith, smoothstep(0.14, 0.72, h));
         float s = max(dot(d, uSun), 0.0);
-        col += vec3(1.0, 0.62, 0.3) * pow(s, 6.0) * 0.3;
-        col += vec3(1.0, 0.8, 0.55) * pow(s, 60.0) * 0.5;
-        // 云：把天空投影到平面上取噪声
-        if (d.y > 0.02) {
-          vec2 uv = d.xz / (d.y + 0.16) * 1.15 + uTime * vec2(0.003, 0.0012);
-          float n = fbm(uv);
-          float cover = smoothstep(0.5, 0.78, n);
-          float lit = smoothstep(-0.12, 0.2, n - fbm(uv + uSun.xz * 0.14));
-          vec3 cloud = mix(vec3(0.72, 0.62, 0.66), vec3(1.25, 1.06, 0.86), lit);
-          cloud += vec3(1.0, 0.6, 0.3) * pow(s, 5.0) * 0.35;
-          col = mix(col, cloud, cover * smoothstep(0.02, 0.2, d.y) * 0.86);
+        // 地平线朝太阳一侧泛金，背面带一点紫灰
+        float side = dot(normalize(d.xz + 1e-4), normalize(uSun.xz));
+        vec3 low = mix(uHorizon * vec3(0.8, 0.88, 1.08), uHorizon * vec3(1.16, 1.03, 0.86), smoothstep(-0.8, 0.9, side));
+        vec3 col = mix(low, uMid, smoothstep(0.0, 0.24, h));
+        col = mix(col, uZenith, smoothstep(0.16, 0.8, h));
+        col += vec3(1.0, 0.62, 0.3) * pow(s, 6.0) * 0.28;
+        col += vec3(1.0, 0.8, 0.55) * pow(s, 60.0) * 0.6;
+        if (d.y > 0.015) {
+          // 高处的卷云：拉长的薄丝
+          vec2 hi = d.xz / (d.y + 0.3);
+          float c1 = fbm(vec2(hi.x * 0.7 + hi.y * 0.5, hi.y * 3.4 - hi.x * 1.1) + uTime * 0.0015);
+          col = mix(col, vec3(1.18, 1.04, 0.94), smoothstep(0.5, 0.85, c1) * 0.42 * smoothstep(0.05, 0.3, d.y));
+          // 低处的积云：边缘翻卷，向阳面亮、底部灰紫
+          vec2 uv = d.xz / (d.y + 0.14) * 1.05 + uTime * vec2(0.004, 0.0016);
+          vec2 q = vec2(fbm(uv * 1.7), fbm(uv * 1.7 + 7.7)) - 0.5;
+          float n = fbm(uv + q * 0.42);
+          float cover = smoothstep(0.52, 0.66, n);
+          float ahead = fbm(uv + uSun.xz * 0.16 + q * 0.42);
+          float lit = clamp((n - ahead) * 3.4 + 0.45, 0.0, 1.0);
+          float body = smoothstep(0.52, 0.86, n);
+          vec3 cloud = mix(vec3(0.62, 0.57, 0.66), vec3(1.42, 1.2, 0.98), lit * (1.0 - body * 0.35));
+          cloud += vec3(1.0, 0.62, 0.32) * (pow(s, 8.0) * 0.9 + (1.0 - body) * pow(s, 3.0) * 0.4);
+          col = mix(col, cloud, cover * smoothstep(0.015, 0.16, d.y) * 0.93);
         }
-        col += vec3(12.0, 9.0, 5.6) * smoothstep(0.99955, 0.9998, s) * uDisc;
+        col += vec3(16.0, 11.5, 6.6) * smoothstep(0.99945, 0.9998, s) * uDisc;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -70,50 +81,125 @@ function skyMaterial() {
   });
 }
 
-/** 远山：两层剪影，颜色已按距离混入雾色 */
+/** 远山：两圈真正起伏的山体，按受光面着色，再随距离融进天边 */
 function farMountains() {
   const group = new Group();
-  for (const [radius, h0, h1, near, seed] of [[1750, 60, 260, 0.34, 3], [2500, 170, 520, 0.2, 9]] as const) {
-    const n = 160;
+  for (const [r0, r1, h0, h1, seed, na, nr, haze] of [[1240, 2050, 30, 290, 3, 260, 16, 0.42], [2100, 3300, 160, 640, 9, 220, 12, 0.7]] as const) {
     const pos: number[] = [];
     const col: number[] = [];
     const idx: number[] = [];
-    const lo = new Color(0x6d8566).lerp(HAZE, 0.86);
-    const hi = new Color(0x4d6a70).lerp(HAZE, 1 - near);
-    for (let i = 0; i <= n; i++) {
-      const a = ((i % n) / n) * Math.PI * 2;
-      const k = fbm(Math.cos(a) * 3.4 + seed, Math.sin(a) * 3.4 + seed, 4) * 0.8 + 0.2 * noise2(Math.cos(a) * 22, Math.sin(a) * 22);
-      const h = h0 + (h1 - h0) * Math.max(0, k * 1.7 - 0.36);
-      pos.push(Math.cos(a) * radius, -30, Math.sin(a) * radius, Math.cos(a) * radius, h, Math.sin(a) * radius);
-      col.push(lo.r, lo.g, lo.b, hi.r, hi.g, hi.b);
-      if (i < n) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); }
+    const height = (a: number, k: number) => {
+      const r = lerp(r0, r1, k);
+      const x = Math.cos(a) * r / 340 + seed * 7;
+      const z = Math.sin(a) * r / 340 + seed * 3;
+      const ridge = 1 - Math.abs(fbm(x * 0.9, z * 0.9, 5) * 2 - 1);
+      const fine = 1 - Math.abs(noise2(x * 5.2, z * 5.2) * 2 - 1);
+      const up = smoothstep(0, 0.55, k) * (1 - smoothstep(0.8, 1, k) * 0.35);
+      return -24 + up * (h0 + (h1 - h0) * Math.max(0, ridge ** 1.6 * 1.05 - 0.1) + fine * 0.13 * (h1 - h0));
+    };
+    const cool = new Color(0x9db4c8);
+    const forest = new Color(0x3f5e35); const dry = new Color(0x7a8048); const rock = new Color(0x8b7f70);
+    const c = new Color(); const f = new Color();
+    for (let i = 0; i <= na; i++) for (let j = 0; j <= nr; j++) {
+      const a = ((i % na) / na) * Math.PI * 2;
+      const k = j / nr;
+      const r = lerp(r0, r1, k);
+      const y = height(a, k);
+      const e = 0.012;
+      const da = (height(a + e, k) - height(a - e, k)) / (2 * e * r);
+      const dr = (height(a, k + 0.03) - height(a, k - 0.03)) / (0.06 * (r1 - r0));
+      const ca = Math.cos(a); const sa = Math.sin(a);
+      const nx = -(dr * ca - da * sa); const nz = -(dr * sa + da * ca);
+      const l = Math.hypot(nx, 1, nz);
+      const sun = Math.max(0, (nx * SUN_DIR.x + SUN_DIR.y + nz * SUN_DIR.z) / l);
+      const n = noise2(ca * r / 60 + 40, sa * r / 60 + 40);
+      c.copy(forest).lerp(dry, smoothstep(0.35, 0.8, n) * 0.7).lerp(rock, smoothstep(0.75, 1.15, Math.hypot(da, dr)) * 0.75);
+      c.r *= 0.42 + sun * 2.2; c.g *= 0.46 + sun * 1.75; c.b *= 0.62 + sun * 1.15;
+      // 背光方向的山更蓝，朝太阳的山融进金色里
+      const side = (ca * SUN_DIR.x + sa * SUN_DIR.z) / Math.hypot(SUN_DIR.x, SUN_DIR.z);
+      f.copy(cool).lerp(HAZE, smoothstep(-0.7, 0.8, side));
+      c.lerp(f, clamp01(haze + 0.24 * smoothstep(120, -20, y)));
+      pos.push(ca * r, y, sa * r);
+      col.push(c.r, c.g, c.b);
+      if (i < na && j < nr) { const b = i * (nr + 1) + j; idx.push(b, b + 1, b + nr + 1, b + 1, b + nr + 2, b + nr + 1); }
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
     g.setIndex(idx);
     const m = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, fog: false, side: 2 }));
-    m.renderOrder = radius > 2000 ? -9 : -8;
     m.frustumCulled = false;
     group.add(m);
   }
   // 地图外的地面
   const g = new BufferGeometry();
   const r0 = WORLD_HALF - 4;
-  const r1 = 2600;
+  const r1 = 3300;
   const p = [[-r0, -r0], [r0, -r0], [r0, r0], [-r0, r0], [-r1, -r1], [r1, -r1], [r1, r1], [-r1, r1]];
   g.setAttribute('position', new BufferAttribute(new Float32Array(p.flatMap(([x, z]) => [x, -4, z])), 3));
   g.setIndex([0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0]);
   g.computeVertexNormals();
-  group.add(new Mesh(g, new MeshBasicMaterial({ color: new Color(0x5f7a4c).lerp(HAZE, 0.45), side: 2 })));
+  group.add(new Mesh(g, new MeshBasicMaterial({ color: new Color(0x5f7a4c).lerp(HAZE, 0.2), side: 2 })));
   return group;
+}
+
+/** 水面：两层错开的波纹、岸边泡沫、浅处透出河床颜色。uv 为世界坐标，color.r 为离岸远近 */
+function waterMaterial() {
+  const n = waterNormal();
+  const m = new MeshStandardMaterial({ color: 0x1f6172, roughness: 0.07, metalness: 0.02, normalMap: n, envMapIntensity: 0.82 });
+  m.normalScale.set(0.13, 0.13);
+  const time = { value: 0 };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uTime = time;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shore;\nvarying float vShore;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = shore;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vShore;')
+      .replace('#include <map_fragment>', `
+        vec2 wp = vNormalMapUv;
+        vec3 w1 = texture2D(normalMap, wp / 23.0 + uTime * vec2(0.012, 0.03)).xyz * 2.0 - 1.0;
+        vec3 w2 = texture2D(normalMap, wp.yx / 7.3 + uTime * vec2(-0.035, 0.022)).xyz * 2.0 - 1.0;
+        vec3 w3 = texture2D(normalMap, wp / 71.0 - uTime * vec2(0.006, 0.004)).xyz * 2.0 - 1.0;
+        vec3 wn = normalize(vec3((w1.xy * 0.75 + w2.xy * 0.45 + w3.xy * 0.8) * (0.25 + 0.75 / (1.0 + length(vViewPosition) * 0.018)), 1.0));
+        float shallow = smoothstep(0.42, 0.0, vShore);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.27, 0.19), shallow * 0.75);
+        float foam = smoothstep(0.16, 0.02, vShore + w2.x * 0.05 + sin(uTime * 0.7 + wp.y * 0.21) * 0.02) * smoothstep(0.05, 0.3, w1.x * w2.y + 0.28 + w3.x * 0.3);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.82), foam * 0.6);`)
+      .replace('#include <normal_fragment_maps>', `
+        vec3 mapN = vec3(wn.xy * normalScale * (1.0 - foam * 0.6), 1.0);
+        normal = normalize(tbn * normalize(mapN));
+        {
+          // 反射方向不许朝下，否则会照出水底的“地面”
+          vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          vec3 eye = -normalize(vViewPosition);
+          for (int i = 0; i < 2; i++) normal = normalize(normal + up * max(0.0, 0.09 - dot(reflect(eye, normal), up)) * 0.75);
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.75, foam);');
+  };
+  return { mat: m, time };
+}
+function waterMesh(rows: [number, number, number, number][][], mat: MeshStandardMaterial) {
+  const pos: number[] = []; const uv: number[] = []; const nor: number[] = []; const sh: number[] = []; const idx: number[] = [];
+  const w = rows[0].length;
+  rows.forEach((r, j) => r.forEach(([x, y, z, s], i) => {
+    pos.push(x, y, z); uv.push(x, z); nor.push(0, 1, 0); sh.push(s);
+    if (j && i) { const a = j * w + i; idx.push(a - w - 1, a - 1, a, a - w - 1, a, a - w); }
+  }));
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  g.setAttribute('shore', new BufferAttribute(new Float32Array(sh), 1));
+  g.setIndex(idx);
+  const m = new Mesh(g, mat);
+  m.receiveShadow = true;
+  return m;
 }
 
 export class Environment {
   readonly sun = new SunLight(0xffd9a8, 4.3);
   readonly hemi = new HemisphereLight(0xd2dbe2, 0xa08a66, 1.15);
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
-  private readonly water: MeshStandardMaterial;
+  private readonly water: { value: number };
 
   constructor(readonly scene: Scene, renderer: WebGLRenderer) {
     this.sky = new Mesh(new SphereGeometry(1, 48, 24), skyMaterial());
@@ -134,7 +220,7 @@ export class Environment {
     this.sky.material.uniforms.uDisc.value = 1;
 
     scene.add(this.sky, farMountains());
-    scene.fog = new FogExp2(HAZE, 0.00072);
+    scene.fog = new FogExp2(HAZE, 0.00078);
 
     this.sun.position.copy(SUN_DIR);
     this.sun.castShadow = true;
@@ -145,39 +231,20 @@ export class Environment {
     this.sun.shadow.radius = 1.6;
     scene.add(this.sun, this.hemi);
 
-    const n = waterNormal();
-    n.repeat.set(1, 1);
-    this.water = new MeshStandardMaterial({ color: 0x2f6473, roughness: 0.09, metalness: 0.25, normalMap: n, envMapIntensity: 1.7 });
-    this.water.normalScale.set(0.32, 0.32);
-    const plane = new BufferGeometry();
-    const strip = 60;
-    const pos: number[] = []; const uv: number[] = []; const nor: number[] = []; const idx: number[] = [];
-    for (let i = 0; i <= strip; i++) {
-      const z = -WORLD_HALF + (i / strip) * WORLD_HALF * 2;
-      for (const x of [-230, 290]) { pos.push(x, WATER_Y, z); uv.push(x / 26, z / 26); nor.push(0, 1, 0); }
-      if (i < strip) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+    const water = waterMaterial();
+    this.water = water.time;
+    const rows: [number, number, number, number][][] = [];
+    for (let z = -WORLD_HALF; z <= WORLD_HALF; z += 14) {
+      const h = riverHalf(z) + 4;
+      rows.push([-1.6, -1.12, -1, -0.92, -0.8, -0.5, 0, 0.5, 0.8, 0.92, 1, 1.12, 1.6].map((u) => [riverX(z) + u * h * 1.12, WATER_Y, z, Math.max(0, 1 - Math.abs(u))]));
     }
-    plane.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    plane.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
-    plane.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-    plane.setIndex(idx);
-    const river = new Mesh(plane, this.water);
-    river.receiveShadow = true;
-    scene.add(river);
+    scene.add(waterMesh(rows, water.mat));
     // 公园的湖
-    const lake = new BufferGeometry();
-    const lp = [PARK_LAKE.x, 9.19, PARK_LAKE.z]; const lu = [PARK_LAKE.x / 26, PARK_LAKE.z / 26]; const ln = [0, 1, 0]; const li: number[] = [];
-    for (let i = 0; i <= 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
-      const x = PARK_LAKE.x + Math.cos(a) * PARK_LAKE.rx; const z = PARK_LAKE.z + Math.sin(a) * PARK_LAKE.rz;
-      lp.push(x, 9.19, z); lu.push(x / 26, z / 26); ln.push(0, 1, 0);
-      if (i) li.push(0, i + 1, i);
-    }
-    lake.setAttribute('position', new BufferAttribute(new Float32Array(lp), 3));
-    lake.setAttribute('normal', new BufferAttribute(new Float32Array(ln), 3));
-    lake.setAttribute('uv', new BufferAttribute(new Float32Array(lu), 2));
-    lake.setIndex(li);
-    scene.add(new Mesh(lake, this.water));
+    const lake: [number, number, number, number][][] = [0, 0.55, 0.85, 0.95, 1].map((k) => Array.from({ length: 49 }, (_, i) => {
+      const a = (-i / 48) * Math.PI * 2;
+      return [PARK_LAKE.x + Math.cos(a) * PARK_LAKE.rx * k, 9.19, PARK_LAKE.z + Math.sin(a) * PARK_LAKE.rz * k, 1 - k];
+    }));
+    scene.add(waterMesh(lake, water.mat));
   }
 
   setShadowQuality(size: number, far: number) {
@@ -192,6 +259,6 @@ export class Environment {
   update(camera: Vector3, time: number) {
     this.sky.position.copy(camera);
     this.sky.material.uniforms.uTime.value = time;
-    this.water.normalMap!.offset.set(time * 0.012, time * 0.03);
+    this.water.value = time;
   }
 }

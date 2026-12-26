@@ -1,16 +1,18 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, type Material, Mesh, MeshStandardMaterial, type Texture, type Vector3,
+  BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, MeshStandardMaterial, type Texture, type Vector3,
 } from 'three';
 import { Batcher, type BoxCollider, type CylCollider } from '../core/geo';
 import { buildBuildings } from './buildings';
 import { makeFields } from './fields';
+import { foliageMaterial, Grass, wind } from './foliage';
 import { ROAD_SPECS, type RoadKind, WORLD_HALF } from './layout';
 import { RoadNetwork } from './network';
+import { normalFrom, rooms, weather } from './materials';
 import { buildProps, type ParkedSpot, type Prop, type PropsOut } from './props';
 import { buildRoadMeshes, type RoadColliders } from './roadMesh';
 import { CELL, GRID, Terrain } from './terrain';
 import {
-  asphaltTexture, billboardTexture, concreteTexture, detailTexture, dirtTexture, type FacadeMaps, facadeTexture, groundTexture, roadSignTexture, roadTexture,
+  asphaltTexture, billboardTexture, bladeTexture, concreteTexture, detailTexture, dirtTexture, type FacadeMaps, facadeTexture, groundTexture, roadSignTexture, roadTexture,
   shopTexture, sidewalkTexture, tileTexture,
 } from './textures';
 
@@ -50,7 +52,8 @@ export class World {
     const roads = buildRoadMeshes(this.net, this.terrain, batch);
     progress(0.54, '建造城区');
     await pause();
-    const b = buildBuildings(this.net, this.terrain, batch);
+    const small = new Batcher(130);
+    const b = buildBuildings(this.net, this.terrain, batch, small);
     this.feet = b.feet;
     progress(0.64, '种下树木');
     await pause();
@@ -64,10 +67,34 @@ export class World {
     this.group.add(this.terrainMesh(mats.ground));
     this.group.add(batch.build(mats, new Set(['ground', 'asphalt', 'marking', 'sidewalk', 'dirtPlain', ...Object.keys(ROAD_SPECS).map((k) => `road_${k}`)])));
     this.group.add(p.group);
+    const dress = small.build(mats, new Set());
+    for (const m of dress.children as Mesh[]) this.dress.push({ mesh: m, x: m.geometry.boundingSphere!.center.x, z: m.geometry.boundingSphere!.center.z, r: m.geometry.boundingSphere!.radius });
+    this.group.add(dress);
     this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes], cyls: [...b.cyls, ...p.trees] };
   }
 
-  update(camera: Vector3, time: number, dt: number) { this.propsOut.update(camera, time, dt); }
+  update(camera: Vector3, time: number, dt: number) {
+    wind.value = time;
+    this.propsOut.update(camera, time, dt);
+    for (const q of this.dress) {
+      const d = Math.hypot(camera.x - q.x, camera.z - q.z) - q.r;
+      q.mesh.visible = d < 210 * this.reach;
+      q.mesh.castShadow = d < 45 * this.reach;
+    }
+    this.grass?.update(camera);
+  }
+  /** 立面小构件：远了不画 */
+  private readonly dress: { mesh: Mesh; x: number; z: number; r: number }[] = [];
+  /** 细节距离的倍率 */
+  reach = 1;
+  private grass: Grass | null = null;
+  /** 近处草丛的范围与密度，0 为不画 */
+  setGrass(cells: number, per: number) {
+    if (this.grass) { this.grass.mesh.removeFromParent(); this.grass.mesh.dispose(); this.grass = null; }
+    if (!cells) return;
+    this.grass = new Grass(this.groundCanvas, this.net, this.terrain, this.feet, cells, per);
+    this.group.add(this.grass.mesh);
+  }
 
   setAnisotropy(n: number) { for (const t of this.textures) { t.anisotropy = n; t.needsUpdate = true; } }
 
@@ -80,7 +107,7 @@ export class World {
     };
     const detail = detailTexture();
     // 远处看总图，近处叠加草地 / 砂砾细节
-    const groundMat = std(ground, 0.97);
+    const groundMat = std(ground, 0.97, { envMapIntensity: 0.7 });
     groundMat.onBeforeCompile = (s) => {
       s.uniforms.uDetail = { value: detail };
       s.fragmentShader = s.fragmentShader
@@ -91,32 +118,36 @@ export class World {
           float d2 = texture2D(uDetail, wuv / 23.0).r;
           diffuseColor.rgb *= (0.55 + 0.9 * d1) * (0.72 + 0.56 * d2);`);
     };
-    const facade = (f: FacadeMaps, glow = 1.1) => {
-      const m = std(f.map, 1, { metalness: 1, roughnessMap: f.rough, metalnessMap: f.rough, emissiveMap: f.glow, envMapIntensity: 1.3 });
-      m.emissive = new Color(0xffffff);
+    weather(groundMat, { scale: 2.1, bump: 0.9, blotch: 0.34 });
+    const facade = (f: FacadeMaps, kind: 'flat' | 'shop' | 'tower' | 'none', glow = 1.1) => {
+      const m = std(f.map, 1, { metalness: 1, roughnessMap: f.rough, metalnessMap: f.rough, emissiveMap: f.glow, envMapIntensity: 1.3, normalMap: normalFrom(f.relief, kind === 'tower' ? 1.2 : 3) });
       m.emissiveIntensity = glow;
-      return m;
+      return kind === 'none' ? m : rooms(weather(m, { scale: 1.1, bump: 0.3, blotch: 0.3 }), kind);
     };
+    const blade = bladeTexture();
+    const walk = sidewalkTexture();
+    const roof = tileTexture();
     const mats: Record<string, Material> = {
       ground: groundMat,
-      asphalt: std(asphaltTexture(), 0.92),
+      asphalt: weather(std(asphaltTexture(), 0.92), { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28 }),
       dirtPlain: std(dirtTexture(), 1),
-      sidewalk: std(sidewalkTexture(), 0.94),
-      concrete: std(concreteTexture(), 0.93),
+      sidewalk: weather(std(walk.map, 0.94, { normalMap: normalFrom(walk.relief, 2.2) }), { scale: 0.8, bump: 0.25, blotch: 0.3 }),
+      concrete: weather(std(concreteTexture(), 0.93), { scale: 1.3, bump: 0.45, blotch: 0.3 }),
       marking: std(null, 0.8, { color: new Color(0xe9e6da), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       metal: std(null, 0.48, { metalness: 0.45 }),
       painted: std(null, 0.62),
       lantern: std(null, 0.6, { color: new Color(0xd03a22), emissive: new Color(0xff3a14), emissiveIntensity: 0.9 }),
-      tile: std(tileTexture(), 0.86),
+      tile: std(roof.map, 0.86, { normalMap: normalFrom(roof.relief, 3) }),
       billboard: std(billboardTexture(), 0.55, { emissive: new Color(0xffffff), emissiveIntensity: 0.12 }),
       roadsign: std(roadSignTexture(), 0.5),
-      foliage: std(null, 0.95, { side: DoubleSide }),
+      foliage: foliageMaterial(),
       prop: std(null, 0.62),
-      shop: facade(shopTexture(), 0.85),
+      shop: facade(shopTexture(), 'shop', 1),
+      blade: std(blade, 0.5, { emissive: new Color(0xffffff), emissiveMap: blade, emissiveIntensity: 0.55 }),
     };
     (mats.billboard as MeshStandardMaterial).emissiveMap = (mats.billboard as MeshStandardMaterial).map;
-    for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9);
-    for (const s of ['glass', 'office', 'resid', 'brick', 'plaster', 'metal'] as const) mats[`facade_${s}`] = facade(facadeTexture(s));
+    for (const k of Object.keys(ROAD_SPECS) as RoadKind[]) mats[`road_${k}`] = weather(std(roadTexture(k, ROAD_SPECS[k].width), k === 'dirt' ? 1 : 0.9), k === 'dirt' ? { scale: 1.6, bump: 0.9, blotch: 0.3 } : { scale: 0.9, bump: 0.55, blotch: 0.34, gloss: 0.28 });
+    for (const s of ['glass', 'office', 'resid', 'brick', 'plaster', 'metal'] as const) mats[`facade_${s}`] = facade(facadeTexture(s), s === 'glass' ? 'tower' : s === 'metal' ? 'none' : 'flat');
     return mats;
   }
 

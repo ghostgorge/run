@@ -17,7 +17,8 @@ const tint = (hex: number, k = 1): RGB => { const c = rgb(hex); return [c[0] * k
 const ROOF = [0x8f8b84, 0xa39c90, 0x7d7a76, 0x9a8f80, 0x7a8288].map((c) => tint(c));
 
 class Builder {
-  constructor(readonly batch: Batcher, readonly out: BuildingOut, readonly r: Rng) {}
+  /** near：近处才画的小构件 */
+  constructor(readonly batch: Batcher, readonly near: Batcher, readonly out: BuildingOut, readonly r: Rng) {}
 
   collide(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number) {
     this.out.boxes.push({ x, y: y + h / 2 - 1, z, hx: w / 2, hy: h / 2 + 1, hz: d / 2, q: yawQuat(yaw), kind: 'building' });
@@ -42,6 +43,82 @@ class Builder {
     f(p(a, 0, -b), p(-a, 0, -b), p(-a, h, -b), p(a, h, -b), uw);
     f(p(a, 0, b), p(a, 0, -b), p(a, h, -b), p(a, h, b), ud);
     f(p(-a, 0, -b), p(-a, 0, b), p(-a, h, b), p(-a, h, -b), ud);
+    return u0 * 8;
+  }
+  /** 立面上真正凸出来的东西：阳台、空调外机、落水管、檐口 */
+  dress(mat: string, x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, col: RGB, floors: number, u0: number) {
+    const r = makeRng(Math.round(x * 13.7) ^ Math.round(z * 91.3));
+    const g = this.near.get('concrete', x, z);
+    const m = this.near.get('painted', x, z);
+    const c = Math.cos(yaw); const s = Math.sin(yaw);
+    const fh = h / floors;
+    const trim: RGB = [Math.min(1, col[0] * 1.12), Math.min(1, col[1] * 1.1), Math.min(1, col[2] * 1.05)];
+    const glass = r() < 0.4;
+    for (const [fw, fd, turn] of [[w, d, 0], [w, d, Math.PI], [d, w, Math.PI / 2], [d, w, -Math.PI / 2]] as const) {
+      const cc = Math.cos(yaw + turn); const ss = Math.sin(yaw + turn);
+      // 面内坐标：右、上、外
+      const at = (lx: number, out: number): [number, number] => [x + lx * cc + (fd / 2 + out) * ss, z - lx * ss + (fd / 2 + out) * cc];
+      const bays = Math.max(1, Math.round(fw / BAY));
+      const bw = fw / bays;
+      if (mat === 'facade_resid') for (let i = 0; i < bays; i++) for (let j = 0; j < floors; j++) {
+        const lx = -fw / 2 + (i + 0.5) * bw;
+        const fy = y + j * fh;
+        if ((u0 + i) % 2 === 0) {
+          if (Math.abs(turn) === Math.PI / 2 && r() < 0.5) continue;
+          const [bx, bz] = at(lx + 0.05, 0.5);
+          g.box(bx, fy + 0.1, bz, bw - 0.25, 0.16, 1.05, yaw + turn, trim, { bottom: true });
+          const [px, pz] = at(lx + 0.05, 0.99);
+          m.box(px, fy + 0.26, pz, bw - 0.25, glass ? 0.86 : 0.78, 0.05, yaw + turn, glass ? [0.12, 0.17, 0.19] : trim);
+          m.box(px, fy + 1.12, pz, bw - 0.2, 0.06, 0.1, yaw + turn, tint(0x55585c), { bottom: true });
+          for (const e of [-1, 1]) { const [ex, ez] = at(lx + 0.05 + e * (bw / 2 - 0.16), 0.5); m.box(ex, fy + 0.26, ez, 0.05, 0.86, 0.95, yaw + turn, glass ? [0.12, 0.17, 0.19] : trim); }
+          if (r() < 0.3) { const [qx, qz] = at(lx + (r() - 0.5) * 1.3, 0.7); m.box(qx, fy + 0.26, qz, 0.5, 0.9 + r() * 0.35, 0.3, yaw + turn, tint(pick(r, [0x4e7a38, 0x5d8b3f, 0xb8562f]))); }
+          else if (r() < 0.35) for (let k = 0; k < 4; k++) { const [qx, qz] = at(lx - 0.8 + k * 0.45, 0.55); m.box(qx, fy + 1.45 + r() * 0.2, qz, 0.34, 0.7, 0.03, yaw + turn, tint(pick(r, [0xc5523f, 0xe9e2d2, 0x3d6f8e, 0xe3b04b, 0x5a6470])), { bottom: true }); }
+        } else if (r() < 0.42) {
+          const [qx, qz] = at(lx + bw * 0.3, 0.2);
+          m.box(qx, fy + 0.22, qz, 0.82, 0.56, 0.34, yaw + turn, tint(0xdeddd6), { bottom: true });
+          const [ox, oz] = at(lx + bw * 0.3 - 0.12, 0.385);
+          m.box(ox, fy + 0.29, oz, 0.42, 0.42, 0.02, yaw + turn, tint(0x3a3d40));
+        }
+      }
+      if (mat === 'facade_office') for (let i = 0; i <= bays; i++) { const [px, pz] = at(-fw / 2 + i * bw, 0.1); g.box(px, y, pz, 0.34, h, 0.26, yaw + turn, trim, { top: false }); }
+      if (mat === 'facade_glass') for (let i = 0; i <= bays; i += 2) { const [px, pz] = at(-fw / 2 + Math.min(i, bays) * bw, 0.14); m.box(px, y, pz, 0.12, h, 0.3, yaw + turn, tint(0xc9d2d8), { top: false }); }
+      if (mat === 'facade_plaster' || mat === 'facade_brick') { const [px, pz] = at(fw / 2 - 0.22, 0.09); m.box(px, y, pz, 0.12, h, 0.12, yaw + turn, tint(0x6a5a4c), { top: false }); }
+    }
+    if (mat !== 'facade_glass' && mat !== 'facade_plaster') { g.box(x, y + h - 0.34, z, w + 0.55, 0.34, d + 0.55, yaw, trim, { bottom: true }); g.box(x, y + h - 0.52, z, w + 0.28, 0.2, d + 0.28, yaw, [trim[0] * 0.8, trim[1] * 0.8, trim[2] * 0.8], { bottom: true }); }
+    void c; void s;
+  }
+  /** 临街一面的遮阳棚与竖招牌 */
+  street(x: number, y: number, z: number, w: number, d: number, yaw: number, tall: number) {
+    const r = makeRng(Math.round(x * 7.1) ^ Math.round(z * 53.9));
+    const m = this.near.get('painted', x, z);
+    const c = Math.cos(yaw); const s = Math.sin(yaw);
+    const p = (lx: number, ly: number, lz: number): V3 => [x + lx * c + (d / 2 + lz) * s, y + ly, z - lx * s + (d / 2 + lz) * c];
+    const n = Math.max(1, Math.round(w / 4));
+    const sw = w / n;
+    for (let i = 0; i < n; i++) {
+      const l = -w / 2 + i * sw + 0.12;
+      if (r() < 0.5) {
+        const [a, b] = pick(r, [[0xc23b2c, 0xf3eee2], [0x2f6b57, 0xf0ead8], [0x27466b, 0xf1ece0], [0xd98f2b, 0xf6efdf], [0x7b2f3c, 0x7b2f3c]]).map((q) => tint(q));
+        const k = 9; const cw = (sw - 0.24) / k; const o = range(r, 0.95, 1.3);
+        for (let q = 0; q < k; q++) {
+          const col = q % 2 ? a : b; const x0 = l + q * cw; const x1 = x0 + cw;
+          m.quad(p(x0, 2.34, o), p(x1, 2.34, o), p(x1, 2.78, 0.04), p(x0, 2.78, 0.04), undefined, col);
+          m.quad(p(x1, 2.32, o), p(x0, 2.32, o), p(x0, 2.76, 0.04), p(x1, 2.76, 0.04), undefined, [col[0] * 0.5, col[1] * 0.5, col[2] * 0.5]);
+          m.quad(p(x0, 2.14, o), p(x1, 2.14, o), p(x1, 2.34, o), p(x0, 2.34, o), undefined, col);
+        }
+        for (const q of [l + 0.03, l + sw - 0.27]) m.beam(p(q, 2.3, o - 0.03), p(q, 2.3, 0), 0.03, 0.03, tint(0x3a3d40));
+      }
+      if (tall > 4 && r() < 0.3) {
+        const k = Math.floor(r() * 8); const px = -w / 2 + i * sw; const h = Math.min(3.6, tall - 0.5); const y0 = 4.5;
+        const b = this.near.get('blade', x, z);
+        const u = k / 8; const uv = [u, 0, u + 0.125, 0, u + 0.125, 1, u, 1];
+        b.quad(p(px + 0.09, y0, 1.1), p(px + 0.09, y0, 0.2), p(px + 0.09, y0 + h, 0.2), p(px + 0.09, y0 + h, 1.1), uv);
+        b.quad(p(px - 0.09, y0, 0.2), p(px - 0.09, y0, 1.1), p(px - 0.09, y0 + h, 1.1), p(px - 0.09, y0 + h, 0.2), uv);
+        const e = p(px, y0 - 0.05, 0.65);
+        m.box(e[0], e[1], e[2], 0.16, h + 0.1, 0.98, yaw, tint(0x2c2e31), { bottom: true });
+        for (const q of [0.4, h - 0.4]) m.beam(p(px, y0 + q, 0.2), p(px, y0 + q, 0), 0.05, 0.05, tint(0x3a3d40));
+      }
+    }
   }
   shops(x: number, y: number, z: number, w: number, d: number, yaw: number) {
     const g = this.batch.get('shop', x, z);
@@ -134,10 +211,10 @@ class Builder {
   }
 }
 
-export function buildBuildings(net: RoadNetwork, terrain: Terrain, batch: Batcher): BuildingOut {
+export function buildBuildings(net: RoadNetwork, terrain: Terrain, batch: Batcher, near = batch): BuildingOut {
   const out: BuildingOut = { boxes: [], cyls: [], feet: new Footprints(), stadium: { x: -84, z: 226 }, tower: { x: -96, z: 78 } };
   const r = makeRng(7);
-  const b = new Builder(batch, out, r);
+  const b = new Builder(batch, near, out, r);
   const y0 = CITY_Y + 0.15;
 
   // 先放地标，占住位置
@@ -286,15 +363,17 @@ function cityLot(b: Builder, y: number, core: number, avenue: boolean, river: bo
         const pod = SHOP_H + FLOOR * 2;
         b.shops(x, y, z, w, d, yaw);
         b.walls('facade_office', x, y + SHOP_H, z, w, FLOOR * 2, d, yaw, tint(0xe9dfd0), 2);
+        b.dress('facade_office', x, y + SHOP_H, z, w, FLOOR * 2, d, yaw, tint(0xe9dfd0), 2, 0);
+        b.street(x, y, z, w, d, yaw, 5);
         b.roof(x, y + pod, z, w, d, yaw, pick(r, ROOF), false);
         const tw = w - 6.4;
         const td = d - 6.4;
         const f1 = Math.round((h * range(r, 0.6, 0.8)) / FLOOR);
         const f2 = Math.max(2, Math.round(h / FLOOR) - f1);
-        b.walls(style, x, y + pod, z, tw, f1 * FLOOR, td, yaw, col, f1);
+        b.dress(style, x, y + pod, z, tw, f1 * FLOOR, td, yaw, col, f1, b.walls(style, x, y + pod, z, tw, f1 * FLOOR, td, yaw, col, f1));
         b.roof(x, y + pod + f1 * FLOOR, z, tw, td, yaw, pick(r, ROOF), false);
         const top = y + pod + (f1 + f2) * FLOOR;
-        b.walls(style, x, y + pod + f1 * FLOOR, z, tw - 6.4, f2 * FLOOR, td - 6.4, yaw, col, f2);
+        b.dress(style, x, y + pod + f1 * FLOOR, z, tw - 6.4, f2 * FLOOR, td - 6.4, yaw, col, f2, b.walls(style, x, y + pod + f1 * FLOOR, z, tw - 6.4, f2 * FLOOR, td - 6.4, yaw, col, f2));
         b.roof(x, top, z, tw - 6.4, td - 6.4, yaw, pick(r, ROOF));
         if (r() < 0.45) { const m = b.batch.get('metal', x, z); m.cyl(x, top, z, 0.35, 0.08, range(r, 10, 22), 6, tint(0xd94a3a)); }
         else if (r() < 0.5) b.billboard(x + Math.sin(yaw) * (td / 2 - 5), top + 0.4, z + Math.cos(yaw) * (td / 2 - 5), Math.min(tw - 8, 14), yaw, 1.6);
@@ -313,8 +392,9 @@ function cityLot(b: Builder, y: number, core: number, avenue: boolean, river: bo
     build: (x, z, yaw) => {
       const h = floors * FLOOR;
       b.shops(x, y, z, w, d, yaw);
-      b.walls(mat, x, y + SHOP_H, z, w, h, d, yaw, col, floors);
-      // 腰线与雨棚
+      b.dress(mat, x, y + SHOP_H, z, w, h, d, yaw, col, floors, b.walls(mat, x, y + SHOP_H, z, w, h, d, yaw, col, floors));
+      b.street(x, y, z, w, d, yaw, h);
+      // 腰线
       b.batch.get('concrete', x, z).box(x, y + SHOP_H - 0.12, z, w + 0.5, 0.3, d + 0.5, yaw, tint(0xe6ddcc), { bottom: true });
       b.roof(x, y + SHOP_H + h, z, w, d, yaw, pick(r, ROOF));
       if (r() < 0.16) b.billboard(x + Math.sin(yaw) * (d / 2 - 1), y + SHOP_H + h + 0.4, z + Math.cos(yaw) * (d / 2 - 1), Math.min(w - 2, 13), yaw, 1.4);
@@ -397,6 +477,7 @@ function oldTown(b: Builder, y: number, len: number): Lot {
       if (r() < 0.62) {
         b.shops(x, y, z, w, d, yaw);
         b.walls('facade_plaster', x, y + SHOP_H, z, w, floors * FLOOR, d, yaw, wall, floors);
+        b.street(x, y, z, w, d, yaw, floors * FLOOR);
       } else b.walls('facade_plaster', x, y, z, w, h, d, yaw, wall, floors + 1);
       b.gable(x, y + h, z, w, d, d * 0.3, yaw, roof, wall, 0.75);
       // 底层披檐与灯笼
