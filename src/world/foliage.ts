@@ -235,6 +235,11 @@ export function foliageMaterial() {
         leaf.a = clamp(leaf.a * (1.0 + mip * 0.28), 0.0, 1.0);
         diffuseColor *= vec4(leaf.rgb, leaf.a);`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
+      // 叶子法线统一朝外，背光时背对镜头，掠射反光会把整片叶子刷白
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.specularColor *= 0.12;
+        material.specularColorBlended *= 0.12;
+        material.specularF90 *= 0.12;`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         // 逆光时叶子透亮
         vec3 sv = (viewMatrix * vec4(airSun, 0.0)).xyz;
