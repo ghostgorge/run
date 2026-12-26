@@ -125,6 +125,9 @@ export class Racing {
     this.close.clear();
     this.pilot = this.auto ? this.makePilot() : null;
     g.pursuit.off = !save.police;
+    // 比赛是和人比，警察只来搅局：星级封顶，车况再差也能跑完
+    g.pursuit.wanted.cap = this.strong ? 4 : 3;
+    for (const c of [g.car, ...this.cars]) c.damage.floor = 14;
     g.ui.race.racing(true);
   }
   private makePilot() { const p = new Pilot(this.g.car, 0.94, true, 7, this.race!.course, this.g.car.spec, Math.random); p.driver.follow(p.driver.path); return p; }
@@ -139,12 +142,15 @@ export class Racing {
     this.burning = false;
     g.pursuit.off = false;
     g.pursuit.others = [];
-    if (g.car) { g.car.boost = 1; for (const w of g.car.wheels) w.grip = 1; }
+    g.pursuit.wanted.cap = 5;
+    if (g.car) { g.car.damage.floor = 0; g.car.boost = 1; for (const w of g.car.wheels) w.grip = 1; }
     g.rig.kick = 0;
     if (this.lastView) { g.rig.setView(this.lastView); this.lastView = null; }
     g.ui.race.racing(false);
     g.ui.race.closeResults();
   }
+  /** 对手是榜单前四名：警察也更凶 */
+  private get strong() { const i = EIGHT.findIndex((b) => b.id === this.foe); return i >= 0 && i < 4; }
   get cars() { return this.race ? this.race.runners.flatMap((r) => (r.racer ? [r.racer.car] : [])) : []; }
 
   // ───────── 物理步 ─────────
@@ -171,9 +177,6 @@ export class Racing {
       this.tank = Math.min(1, this.tank + STEP_DT * (0.02 + 0.045 * clamp(v / 60, 0, 1) + (drift ? 0.16 : 0)));
     }
     g.car.boost = this.burning ? KICK : this.draft() ? 1.07 : 1;
-    // 车况再差也能跑完，只是慢
-    const { damage } = g.car;
-    if (damage.hp < 14 && !damage.dead) damage.hp = 14;
     return input;
   }
   /** 紧跟在别的车后面：风阻小一些 */
@@ -211,8 +214,7 @@ export class Racing {
     // 跑出一段之后有人报警
     if (save.police && !this.tipped && race.me.s > race.course.total * 0.24) {
       this.tipped = true;
-      const boss = EIGHT.findIndex((b) => b.id === this.foe);
-      g.pursuit.tip(boss >= 0 && boss < 4 ? 3 : 2, g.car);
+      g.pursuit.tip(this.strong ? 3 : 2, g.car);
     }
     if (race.strayed > 14 || (race.strayed > 3 && g.car.vel.length() < 1)) this.back();
   }

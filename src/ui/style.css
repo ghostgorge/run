@@ -430,6 +430,7 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
   .tracks canvas { object-fit: contain; }
   .tracks .hint { min-height: 0; margin-top: 4px; }
   .tracks li button { padding: 2px 10px; }
+  .tracks li:first-child:nth-last-child(8) button, .tracks li:first-child:nth-last-child(8) ~ li button { padding: 0 10px; }
   .race .pos b { font-size: 96px; }
   .race .pos span { font-size: 38px; }
 }

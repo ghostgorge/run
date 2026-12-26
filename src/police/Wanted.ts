@@ -24,6 +24,8 @@ export type WantedState = 'clean' | 'chase' | 'search';
 export class Wanted {
   stars = 0;
   heat = 0;
+  /** 最高到几星：比赛时会压低 */
+  cap = 5;
   state: WantedState = 'clean';
   /** 群众报警线索 0..1，满了变 1 星 */
   report = 0;
@@ -47,7 +49,7 @@ export class Wanted {
 
   private set(n: number) {
     const before = this.stars;
-    const now = clamp(n, 0, 5);
+    const now = clamp(n, 0, this.cap);
     if (now === before) return;
     if (!before) Object.assign(this.stats, { time: 0, top: 0, distance: 0, wrecked: 0, downed: 0 });
     this.stars = now;
@@ -81,7 +83,7 @@ export class Wanted {
       return;
     }
     // 星级越高，升星越难
-    this.heat = Math.min(5.4, this.heat + h / (1 + this.stars * 0.28));
+    this.heat = Math.min(this.cap + 0.4, this.heat + h / (1 + this.stars * 0.28));
     if (!witnessed) { Object.assign(this.last, at); this.hidden = Math.max(0, this.hidden - 0.35); }
     this.set(Math.floor(this.heat));
   }
@@ -101,7 +103,7 @@ export class Wanted {
       this.state = 'chase';
       if (was === 'search') this.onSpotted();
       const e = ESCALATE[this.stars];
-      if (e) { this.heat += dt / e; this.set(Math.floor(this.heat)); }
+      if (e && this.stars < this.cap) { this.heat += dt / e; this.set(Math.floor(this.heat)); }
       return;
     }
     this.unseen += dt;

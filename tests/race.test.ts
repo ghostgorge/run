@@ -6,6 +6,7 @@ import { ratingChange, skillOf, standing, unlocked } from '../src/race/store';
 import { TRACKS } from '../src/race/tracks';
 import { makeRng } from '../src/core/math';
 import { specOf } from '../src/vehicle/specs';
+import { Wanted } from '../src/police/Wanted';
 import { VehiclePhysics } from '../src/vehicle/VehiclePhysics';
 import { buildCity } from './city';
 
@@ -74,4 +75,17 @@ test('八人榜从第八名起逐个解锁', () => {
   expect(unlocked(4, beat)).toBe(false);
   expect(standing(beat)).toBe(7);
   expect(EIGHT.every((b) => TRACKS.some((t) => t.id === b.track))).toBe(true);
+});
+test('比赛时星级封顶、车况有底线', () => {
+  const w = new Wanted();
+  w.cap = 3;
+  w.force(2, { x: 0, y: 0, z: 0 });
+  for (let k = 0; k < 40; k++) w.crime('wreckPolice', { x: 0, y: 0, z: 0 }, true);
+  for (let k = 0; k < 600; k++) w.update(0.5, true, { x: 0, y: 0, z: 0 }, 30);
+  expect(w.stars).toBe(3);
+  const car = new VehiclePhysics(city.physics, specOf('sport'));
+  car.damage.floor = 14;
+  for (let k = 0; k < 30; k++) car.damage.shot(40);
+  expect(car.damage.hp).toBe(14);
+  car.dispose();
 });

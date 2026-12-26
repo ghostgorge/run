@@ -457,7 +457,7 @@ function industrial(b: Builder, y: number): Lot {
         const cx = x + Math.cos(yaw) * w * 0.3;
         const cz = z - Math.sin(yaw) * w * 0.3;
         const g = b.batch.get('concrete', cx, cz);
-        g.cyl(cx, y + h, cz, 1.3, 0.95, 17, 12, tint(0xc98d74), false);
+        g.cyl(cx, y + h, cz, 1.3, 0.95, 17, 12, tint(0xc98d74));
         g.cyl(cx, y + h + 13.5, cz, 1.08, 1.02, 1.6, 12, tint(0xd9d4ca), false);
         b.out.cyls.push({ x: cx, y: y + h + 8.5, z: cz, r: 1.25, hh: 8.5 });
       }

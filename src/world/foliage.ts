@@ -138,17 +138,17 @@ export function treeGeometry(type: TreeType, lod: number, variant = 0): BufferGe
     const blobs: [number, number, number, number][] = [[0, 5.2, 0, 1.95]];
     const n = 5;
     for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 + variant; blobs.push([Math.cos(a) * range(r, 1.15, 1.6), range(r, 3.7, 4.7), Math.sin(a) * range(r, 1.15, 1.6), range(r, 1.2, 1.55)]); }
-    if (lod) { clump(g, r, 0, 4.6, 0, 2.55, 0.86, 26, 2.3, lo, hi, 2.6, 6.8); core(g, 0, 4.6, 0, 1.9, 0.8, t(0x54451c, 0.8)); } else for (const [x, y, z, q] of blobs) {
+    if (lod) { clump(g, r, 0, 4.6, 0, 2.55, 0.86, 26, 2.3, lo, hi, 2.6, 6.8); core(g, 0, 4.6, 0, 1.9, 0.8, t(0x7d6528, 0.85)); } else for (const [x, y, z, q] of blobs) {
       if (x || z) trunk(g, [0.05, 2.5, 0.02], [x * 0.8, y - 0.1, z * 0.8], 0.1, 0.035, 5, bark);
       clump(g, r, x, y, z, q, 0.86, Math.round(15 * q), 1.28, lo, hi, 2.6, 7);
-      core(g, x, y, z, q * 0.62, 0.8, t(0x453818, 0.75));
+      core(g, x, y, z, q * 0.62, 0.8, t(0x7d6528, 0.85));
     }
   } else if (type === 'poplar') {
     const lo = t(0x7a6a2c); const hi = t(0xe2c25a);
     trunk(g, [0, 0, 0], [0, 3.4, 0], 0.2, 0.1, seg, t(0x9a8b74));
-    if (lod) { clump(g, r, 0, 5.4, 0, 1.15, 3.1, 22, 1.9, lo, hi, 2, 9); core(g, 0, 5.4, 0, 0.8, 3.2, t(0x5c4c20, 0.8)); } else {
+    if (lod) { clump(g, r, 0, 5.4, 0, 1.15, 3.1, 22, 1.9, lo, hi, 2, 9); core(g, 0, 5.4, 0, 0.8, 3.2, t(0x7f682c, 0.85)); } else {
       for (let k = 0; k < 5; k++) { const y = 2.8 + k * 1.35; const q = [0.95, 1.2, 1.15, 0.9, 0.55][k]; clump(g, r, range(r, -0.12, 0.12), y, range(r, -0.12, 0.12), q, 1.15, 15, 1.05, lo, hi, 2, 9); }
-      core(g, 0, 5.2, 0, 0.6, 4.2, t(0x50421c, 0.75));
+      core(g, 0, 5.2, 0, 0.6, 4.2, t(0x7f682c, 0.85));
     }
   } else if (type === 'pine') {
     const bark = t(0x5f4836);
@@ -213,7 +213,11 @@ export function foliageMaterial() {
   m.alphaToCoverage = true;
   m.onBeforeCompile = (s) => {
     s.uniforms.uWind = wind;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;').replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;').replace('#include <color_vertex>', /* glsl */ `#include <color_vertex>
+      #ifdef USE_INSTANCING_COLOR
+        // 树干和枝条不跟着叶子染色
+        if (uv.x > 0.985 && position.y < 3.2) vColor.rgb = color.rgb * mix(vec3(1.0), vec3(dot(instanceColor.rgb, vec3(0.333))), 0.5);
+      #endif`).replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec2 wp = instanceMatrix[3].xz;
       #else

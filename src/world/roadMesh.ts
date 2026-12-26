@@ -239,7 +239,7 @@ function addRail(batch: Batcher, out: RoadColliders, kind: RailKind, a: V3, b: V
     for (let k = 0; k < prof.length - 1; k++) {
       const [l0, h0] = prof[k];
       const [l1, h1] = prof[k + 1];
-      g.quad(o(a, l0, h0), o(a, l1, h1), o(b, l1, h1), o(b, l0, h0), [0, h0 / 3, 0, h1 / 3, len / 4, h1 / 3, len / 4, h0 / 3], CONCRETE);
+      g.quad(o(b, l0, h0), o(b, l1, h1), o(a, l1, h1), o(a, l0, h0), [len / 4, h0 / 3, len / 4, h1 / 3, 0, h1 / 3, 0, h0 / 3], CONCRETE);
     }
   } else if (kind === 'steel') {
     h = 0.8;
@@ -250,7 +250,7 @@ function addRail(batch: Batcher, out: RoadColliders, kind: RailKind, a: V3, b: V
         const [l1, h1] = prof[k + 1];
         const A = o(a, l0 * -side + f * 0.012, h0); const B = o(a, l1 * -side + f * 0.012, h1);
         const C = o(b, l1 * -side + f * 0.012, h1); const D = o(b, l0 * -side + f * 0.012, h0);
-        if (f > 0) metal.quad(A, B, C, D, undefined, STEEL); else metal.quad(D, C, B, A, undefined, STEEL);
+        if (f > 0) metal.quad(D, C, B, A, undefined, STEEL); else metal.quad(A, B, C, D, undefined, STEEL);
       }
     }
     metal.box(a[0] + rx * side * 0.09, a[1] - 0.4, a[2] + rz * side * 0.09, 0.1, 1.18, 0.14, Math.atan2(dx, dz), POST);

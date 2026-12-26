@@ -48,6 +48,8 @@ export const BROKEN = 0.38;
 /** 一辆车的耐久。100 为完好，到 0 起火，烧完爆炸 */
 export class Damage {
   hp = 100;
+  /** 车况不会低于这个数：比赛时撞得再狠也能开完 */
+  floor = 0;
   readonly dents = new Dents();
   /** 起火多久了；0 为没着火 */
   fire = 0;
@@ -61,13 +63,13 @@ export class Damage {
     if (!this.spec.bike) this.dents.hit(this.spec, p, d, k);
     if (this.dead || k < 3.2) return 0;
     const loss = Math.min(42, ((k - 3.2) * 1.55) / (0.5 + this.spec.rating.tough));
-    this.hp = Math.max(0, this.hp - loss);
+    this.hp = Math.max(Math.min(this.floor, this.hp), this.hp - loss);
     return loss;
   }
   /** 挨了一枪 */
   shot(n: number, glass = false) {
     if (this.dead) return;
-    this.hp = Math.max(0, this.hp - n / (0.5 + this.spec.rating.tough));
+    this.hp = Math.max(Math.min(this.floor, this.hp), this.hp - n / (0.5 + this.spec.rating.tough));
     if (glass) this.dents.side.w = Math.min(1, this.dents.side.w + 0.14);
   }
   repair() { this.hp = 100; this.fire = 0; this.dead = false; this.dents.clear(); }
