@@ -15,9 +15,13 @@ export const EN: Record<string, string> = {
   '宽阔的沿江大道，旁边就是自由大桥': 'A wide avenue by the water, right next to Liberty Bridge', '三车道，适合拉极速': 'Three lanes, made for top speed', '窄巷和急弯': 'Narrow lanes and tight corners', '连续发卡弯的盘山路': 'Hairpin after hairpin up the ridge', '乡道、农场小道和农田': 'Country roads, farm tracks and fields',
 
   // ───────── 车 ─────────
-  '赤隼 GT': 'Kestrel GT', '云雀 L': 'Lark L', '野牛 X4': 'Bison X4', '疾风 650': 'Gale 650', '铁牛 V8': 'Ironhorn V8',
-  '跑车': 'Sports car', '轿车': 'Sedan', '越野车': 'SUV', '摩托': 'Motorcycle', '皮卡': 'Pickup', '面包车': 'Van', '厢式货车': 'Box truck', '货车': 'Truck', '出租车': 'Taxi', '巡逻车': 'Patrol car', '警车': 'Police car', '追击车': 'Interceptor', '特警越野车': 'SWAT SUV', '装甲车': 'Armored truck',
-  '后驱，极速最高。甩尾容易，收得住就是最快的车。': 'Rear-wheel drive and the highest top speed. Slides easily; hold it together and nothing is faster.',
+  '赤隼 GT': 'Kestrel GT', '云雀 L': 'Lark L', '野牛 X4': 'Bison X4', '疾风 650': 'Gale 650', '铁牛 V8': 'Ironhorn V8', '余晖 X': 'Afterglow X', '夜鹭 RS': 'Heron RS', '雷鬃 70': 'Thundermane 70', '松貂 R': 'Marten R',
+  '跑车': 'Sports car', '超跑': 'Supercar', '改装轿跑': 'Tuner coupe', '肌肉车': 'Muscle car', '小钢炮': 'Hot hatch', '旅行车': 'Wagon', '轿车': 'Sedan', '越野车': 'SUV', '摩托': 'Motorcycle', '皮卡': 'Pickup', '面包车': 'Van', '厢式货车': 'Box truck', '货车': 'Truck', '出租车': 'Taxi', '巡逻车': 'Patrol car', '警车': 'Police car', '追击车': 'Interceptor', '特警越野车': 'SWAT SUV', '装甲车': 'Armored truck',
+  '前置后驱，长车头大马力。甩尾容易，收得住就飞快。': 'Front engine, rear drive, a long hood full of power. Slides easily; hold it together and it flies.',
+  '中置发动机，贴地飞行。极速比谁都高，撞一下也比谁都疼。': 'Mid-engined and glued to the road. The highest top speed here, and the worst car to crash.',
+  '宽体后驱，生来就是侧着走的，漂移最好上手。': 'Wide-body and rear-drive, born to go sideways. The easiest car to drift.',
+  '老派后驱大马力，直线凶猛，弯里全靠手感。': 'Old-school rear-drive muscle. Brutal in a straight line; corners are up to you.',
+  '前驱小车，轻巧灵活，窄巷里谁也追不上。': 'Light, nimble front-drive hatch. Nobody catches it in the back lanes.',
   '四驱，稳当顺手，混进车流里不显眼。': 'All-wheel drive, steady and easy. Blends right into traffic.',
   '四驱长行程悬挂，离开公路照样跑。': 'All-wheel drive with long-travel suspension. Keeps going when the road ends.',
   '车身窄、起步快，能钻进汽车进不去的缝。': 'Slim and quick off the line. Fits through gaps no car can.',

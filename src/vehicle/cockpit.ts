@@ -23,6 +23,8 @@ export interface Shell {
   /** 前窗下沿、上沿与座舱后端的 z */
   a: number; b: number; c: number; d: number;
   top: number; belt: number; floor: number; half: number;
+  /** 防火墙：脚坑最前能到哪，不能伸进前轮拱 */
+  fire: number;
   rearGlass: number;
 }
 
@@ -30,6 +32,10 @@ export interface Shell {
 interface Trim { pad: number; low: number; seat: number; insert: number; thread: number; accent: number; roof: number; sport?: boolean; dial: 'sport' | 'twin' }
 const TRIMS: Record<string, Trim> = {
   sport: { pad: 0x46494f, low: 0x5b5e65, seat: 0x44474d, insert: 0xa03226, thread: 0xff5a40, accent: 0xc6ccd1, roof: 0x5c5f66, sport: true, dial: 'sport' },
+  hyper: { pad: 0x3c3f44, low: 0x54575d, seat: 0x33363b, insert: 0xb8641c, thread: 0xffa040, accent: 0xa9afb5, roof: 0x4c4f55, sport: true, dial: 'sport' },
+  coupe: { pad: 0x42464d, low: 0x585c64, seat: 0x3a3e45, insert: 0x2c4f96, thread: 0x6fa0ff, accent: 0xb6bcc2, roof: 0x5b5f66, sport: true, dial: 'sport' },
+  muscle: { pad: 0x3d3a37, low: 0x5a4a3f, seat: 0x6e3b2a, insert: 0x8a5a38, thread: 0xe9c79a, accent: 0xc8ccd0, roof: 0x8d877c, dial: 'twin' },
+  hatch: { pad: 0x4b4e53, low: 0x63676d, seat: 0x50545b, insert: 0xa83a30, thread: 0xff6a50, accent: 0xb4babf, roof: 0xb2b3b0, sport: true, dial: 'twin' },
   sedan: { pad: 0x57504a, low: 0xb07a50, seat: 0xb58258, insert: 0xc29064, thread: 0xe9d3b4, accent: 0xb9bdbf, roof: 0xcfc7b8, dial: 'twin' },
   suv: { pad: 0x4c4f46, low: 0x666a5d, seat: 0x94593a, insert: 0xa56c44, thread: 0xe0b98a, accent: 0x9ea39f, roof: 0xb7b3a5, dial: 'twin' },
   pickup: { pad: 0x514a43, low: 0x776555, seat: 0x7b6453, insert: 0x9a7d65, thread: 0xd9c3a0, accent: 0xa7a5a0, roof: 0xc3bcad, dial: 'twin' },
@@ -155,7 +161,7 @@ function interior(sh: Shell, p: Plan, t: Trim, police: boolean) {
     pane(b, sh.screen(1), sx > 0 ? [0.955, 1] : [-1, -0.955], [0, 1], 1, 8, 0.034, mid, plate, pk);
     pane(b, sh.screen(0), sx > 0 ? [0.89, 1] : [-1, -0.89], [0, 1], 1, 6, 0.034, mid, plate, pk);
     // 腰线以下的内衬
-    pane(b, sh.body(sx), [Math.max(sh.d, sh.c - 0.3), sh.a + 0.02], [0.1, 1], 12, 4, 0.06, mid, PLASTIC, 1.25);
+    pane(b, sh.body(sx), [Math.max(sh.d, sh.c - 0.3), Math.max(sh.a + 0.02, sh.fire + 0.1)], [0.02, 1], 12, 4, 0.06, mid, PLASTIC, 1.25);
   }
   pane(b, sh.screen(1), [-1, 1], [0.94, 1], 10, 1, 0.03, mid, plate, pk);
   pane(b, sh.screen(1), [-0.95, 0.95], [0, 0.05], 10, 1, 0.012, mid, PLASTIC, 0.5, 0.006);
@@ -163,10 +169,10 @@ function interior(sh: Shell, p: Plan, t: Trim, police: boolean) {
   pane(b, sh.screen(0), [-1, 1], [0, sh.rearGlass + 0.01], 10, 1, 0.03, mid, plate, pk);
   pane(b, sh.roof, [0, 1], [-1, 1], 10, 12, 0.032, mid, ROOF);
   // 地板、前围
-  const fx = Math.abs(sh.body(1)(eye.z, 0.2)[0]) - 0.06;
+  const fx = Math.max(Math.abs(sh.body(1)(eye.z, 0.2)[0]), Math.abs(sh.body(1)(sh.fire, 0.2)[0])) - 0.04;
   const zb = Math.max(sh.d + 0.04, sh.c - 0.2);
-  sheet(b, slab((u, v) => [lerp(-fx, fx, u), sh.floor, lerp(zb, sh.a - 0.02, v)], 6, 10), mid, CARPET, 0.8);
-  sheet(b, slab((u, v) => [lerp(-fx, fx, u), lerp(sh.floor, top - 0.08, v), sh.a - 0.02 + (1 - v) * 0.1], 6, 4), mid, CARPET, 0.6);
+  sheet(b, slab((u, v) => [lerp(-fx, fx, u), sh.floor, lerp(zb, sh.fire - 0.02, v)], 6, 10), mid, CARPET, 0.8);
+  sheet(b, slab((u, v) => [lerp(-fx, fx, u), lerp(sh.floor, top - 0.08, v), sh.fire - 0.02 + (1 - v) * (sh.fire < sh.a ? 0.01 : 0.1)], 6, 4), mid, CARPET, 0.6);
 
   // ── 仪表台 ──
   const far = sh.a + 0.04;
@@ -650,7 +656,7 @@ export class Cockpit {
     }
     // 人
     const foot = shell.floor + 0.1;
-    const fz = Math.min(shell.a + 0.02, p.hip.z + Math.sqrt(Math.max(0.2, 0.79 ** 2 - (p.hip.y - 0.02 - foot) ** 2)));
+    const fz = Math.min(shell.fire + 0.02, p.hip.z + Math.sqrt(Math.max(0.2, 0.79 ** 2 - (p.hip.y - 0.02 - foot) ** 2)));
     this.seat = {
       hip: p.hip.clone(), recline: -0.24, lean: 0, look: 0, knees: 0.35, elbows: 0.55, toe: [-0.55, -0.5],
       feet: [new Vector3(p.hip.x + 0.15, foot, fz - 0.06), new Vector3(p.hip.x - 0.1, foot, fz)], hands: [{ at: v3(), q: new Quaternion() }, { at: v3(), q: new Quaternion() }],

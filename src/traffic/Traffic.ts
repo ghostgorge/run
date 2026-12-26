@@ -32,7 +32,7 @@ export interface TrafficCar extends FleetItem {
   held: { node: number; link: Link } | null;
   prevPos: Vector3; prevRot: Quaternion; nowPos: Vector3; nowRot: Quaternion;
 }
-const MIX: VariantId[] = ['sedan', 'sedan', 'sedan', 'sedan', 'suv', 'suv', 'suv', 'van', 'van', 'taxi', 'taxi', 'pickup', 'truck', 'sport'];
+const MIX: VariantId[] = ['sedan', 'sedan', 'sedan', 'wagon', 'wagon', 'hatch', 'hatch', 'suv', 'suv', 'suv', 'van', 'van', 'taxi', 'taxi', 'pickup', 'truck', 'muscle', 'coupe', 'sport'];
 const DENSITY: Record<string, number> = { highway: 1, avenue: 1, street: 0.75, country: 0.5, lane: 0.35, village: 0.3, mountain: 0.3, dirt: 0.05, ramp: 0 };
 const ACC = 2.4;
 const DEC = 4.2;

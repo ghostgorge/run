@@ -295,7 +295,7 @@ export class Game {
     this.restock();
     this.ui.showSpawn(this.spawn);
     this.ui.showStars(this.stars);
-    this.fleet.warm(['sedan', 'suv', 'pickup', 'sport', 'van', 'truck', 'taxi', 'patrol', 'interceptor', 'swat', 'armor']);
+    this.fleet.warm(['sedan', 'suv', 'pickup', 'sport', 'hyper', 'coupe', 'muscle', 'hatch', 'wagon', 'van', 'truck', 'taxi', 'patrol', 'interceptor', 'swat', 'armor']);
     await this.compile();
     this.mode = 'garage';
     this.ui.screen('garage');
@@ -803,11 +803,11 @@ export class Game {
     const m = this.view.model;
     const cockpit = m.cockpit?.group;
     const was = [m.cabin.visible, cockpit?.visible] as const;
-    m.cabin.visible = true;
+    m.cabin.visible = m.under.visible = true;
     if (cockpit) cockpit.visible = false;
     m.kit?.man.whole(true);
     this.street.figure?.whole(true);
-    return () => { m.cabin.visible = was[0]; if (cockpit) cockpit.visible = !!was[1]; m.kit?.man.whole(false); this.street.figure?.whole(false); };
+    return () => { m.cabin.visible = m.under.visible = was[0]; if (cockpit) cockpit.visible = !!was[1]; m.kit?.man.whole(false); this.street.figure?.whole(false); };
   }
   private paint(cam: PerspectiveCamera) {
     if (this.mirrors) this.rear.draw(this.renderer, this.scene, [this.view.model.root, this.world.grass?.mesh], settings.quality === 'high' ? 2 : 3);
@@ -1020,7 +1020,7 @@ export class Game {
     const wide = innerWidth > 1080;
     c.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * 0.02 : 0, wide ? innerHeight * 0.03 : innerHeight * 0.1, innerWidth, innerHeight);
     c.updateProjectionMatrix();
-    this.view.model.cabin.visible = true;
+    this.view.model.cabin.visible = this.view.model.under.visible = true;
     if (this.view.model.cockpit) this.view.model.cockpit.group.visible = false;
   }
 

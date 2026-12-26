@@ -29,7 +29,7 @@ export interface FleetItem {
   /** 停放车与车流的耐久，没填就是完好 */
   hp?: number;
 }
-interface Set { paint: InstancedMesh; tail: InstancedMesh; wheel: InstancedMesh; body: InstancedMesh[]; on: InstancedBufferAttribute; hurt: [InstancedBufferAttribute, InstancedBufferAttribute]; n: number; w: number; cap: number; geo: ReturnType<typeof fleetGeometry> }
+interface Set { under: InstancedMesh; low: [InstancedBufferAttribute, InstancedBufferAttribute]; u: number; paint: InstancedMesh; tail: InstancedMesh; wheel: InstancedMesh; body: InstancedMesh[]; on: InstancedBufferAttribute; hurt: [InstancedBufferAttribute, InstancedBufferAttribute]; n: number; w: number; cap: number; geo: ReturnType<typeof fleetGeometry> }
 
 const _m = new Matrix4();
 const _b = new Matrix4();
@@ -46,6 +46,8 @@ const BLUE = new Color(0.1, 0.5, 4.2);
 const OFF_R = new Color(0.2, 0.01, 0.01);
 const OFF_B = new Color(0.01, 0.03, 0.22);
 const BEACONS = 48;
+/** 多近才画底盘（米）；侧翻的车放宽 */
+const UNDER = 36;
 
 /** 路上所有“别人的车”：停放、车流、警车。同车型合成一批绘制 */
 export class Fleet {
@@ -101,12 +103,16 @@ export class Fleet {
     const v = VARIANTS[id];
     for (let i = 0; i < cap; i++) half.setXYZ(i, v.width / 2, v.height, v.length / 2);
     for (const g of [geo.paint, geo.detail, geo.glass, geo.tail, geo.decal]) if (g) { g.setAttribute('aDentA', hurt[0]); g.setAttribute('aDentB', hurt[1]); g.setAttribute('aHalf', half); }
+    const low: Set['low'] = [vec(4), vec(4)];
+    geo.under.setAttribute('aDentA', low[0]); geo.under.setAttribute('aDentB', low[1]); geo.under.setAttribute('aHalf', half);
+    geo.under.setAttribute('aOn', new InstancedBufferAttribute(new Float32Array(cap), 1));
+    const under = make(geo.under, this.mats.detail, cap, false);
     const paint = make(geo.paint, this.mats.paint, cap, true);
     const tail = make(geo.tail, this.mats.tail, cap, false);
     for (const o of [paint, tail]) for (let i = 0; i < cap; i++) o.setColorAt(i, _white);
     const body = [paint, tail, make(geo.detail, this.mats.detail, cap, true), make(geo.glass, this.mats.glass, cap, false)];
     if (geo.decal) body.push(make(geo.decal, this.mats.decal, cap, false));
-    s = { paint, tail, wheel: make(geo.wheel, this.mats.wheel, cap * 4, true), body, on, hurt, n: 0, w: 0, cap, geo };
+    s = { under, low, u: 0, paint, tail, wheel: make(geo.wheel, this.mats.wheel, cap * 4, true), body, on, hurt, n: 0, w: 0, cap, geo };
     for (const o of [paint, body[2]]) dentShadow(o);
     this.sets.set(id, s);
     return s;
@@ -124,7 +130,7 @@ export class Fleet {
     this.frustum.setFromProjectionMatrix(viewProj);
     this.time += dt;
     this.nBeacon = 0;
-    for (const s of this.sets.values()) s.n = s.w = 0;
+    for (const s of this.sets.values()) s.n = s.w = s.u = 0;
   }
   visible(pos: Vector3, r = 6) { this.sphere.set(pos, r); return this.frustum.intersectsSphere(this.sphere) || (this.more > 0 && this.extra[0].intersectsSphere(this.sphere)) || (this.more > 1 && this.extra[1].intersectsSphere(this.sphere)); }
 
@@ -145,6 +151,12 @@ export class Fleet {
       const dn = it.dents;
       const [ha, hb] = set.hurt;
       if (dn) { const { corner: a, side: b } = dn; ha.setXYZW(i, a.x, a.y, a.z, a.w); hb.setXYZW(i, b.x, b.y, b.z, b.w); } else { ha.setXYZW(i, 0, 0, 0, 0); hb.setXYZW(i, 0, 0, 0, 0); }
+      if (d < UNDER || (d < 110 && _f.set(0, 1, 0).applyQuaternion(it.rot).y < 0.8)) {
+        const j = set.u++;
+        set.under.setMatrixAt(j, _b);
+        const [la, lb] = set.low;
+        if (dn) { const { corner: a, side: b } = dn; la.setXYZW(j, a.x, a.y, a.z, a.w); lb.setXYZW(j, b.x, b.y, b.z, b.w); } else { la.setXYZW(j, 0, 0, 0, 0); lb.setXYZW(j, 0, 0, 0, 0); }
+      }
       const shine = dusk > 0.2 && !it.dark;
       set.on.setX(i, shine ? 1 : 0);
       set.tail.setColorAt(i, it.brake ? BRIGHT : shine ? NIGHT : DIM);
@@ -213,6 +225,8 @@ export class Fleet {
     for (const s of this.sets.values()) {
       s.on.needsUpdate = s.hurt[0].needsUpdate = s.hurt[1].needsUpdate = true;
       for (const m of s.body) { m.count = s.n; m.visible = s.n > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      s.low[0].needsUpdate = s.low[1].needsUpdate = true;
+      s.under.count = s.u; s.under.visible = s.u > 0; s.under.instanceMatrix.needsUpdate = true;
       s.wheel.count = s.w;
       s.wheel.visible = s.w > 0;
       s.wheel.instanceMatrix.needsUpdate = true;

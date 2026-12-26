@@ -1,12 +1,18 @@
 import { specOf, type VehicleSpec } from './specs';
 
 /** 不能开、但会出现在路上的车型：车流与警车 */
-export type VariantId = 'sport' | 'sedan' | 'suv' | 'pickup' | 'van' | 'truck' | 'taxi' | 'patrol' | 'interceptor' | 'swat' | 'armor';
+export type VariantId = 'sport' | 'hyper' | 'coupe' | 'muscle' | 'hatch' | 'wagon' | 'sedan' | 'suv' | 'pickup' | 'van' | 'truck' | 'taxi' | 'patrol' | 'interceptor' | 'swat' | 'armor';
 
 const sedan = specOf('sedan');
 const sport = specOf('sport');
 const suv = specOf('suv');
 const pickup = specOf('pickup');
+const hyper = specOf('hyper');
+const coupe = specOf('coupe');
+const muscle = specOf('muscle');
+const hatch = specOf('hatch');
+
+const wagon: VehicleSpec = { ...sedan, shape: 'wagon', name: '旅行车', kind: '旅行车', colors: [0x3c5a4a, 0xd9d6cc, 0x23272b, 0x7a2f2a, 0x8a94a0], length: 4.8, height: 1.5, mass: 1640 };
 
 const van: VehicleSpec = {
   ...suv, shape: 'van', name: '面包车', kind: '面包车', colors: [0xe9e6dc, 0xb9bdbf, 0x8fa3ad, 0xd8c08a, 0x5d6f86],
@@ -36,4 +42,4 @@ export const armor: VehicleSpec = {
   mass: 5200, comY: 0.72, topSpeed: 176, pull: 7.4, powerSpeed: 17, drive: 'awd', gripF: 1.22, gripR: 1.32, suspHz: 1.9, suspDamp: 0.55,
 };
 
-export const VARIANTS: Record<VariantId, VehicleSpec> = { sport, sedan, suv, pickup, van, truck, taxi, patrol, interceptor, swat, armor };
+export const VARIANTS: Record<VariantId, VehicleSpec> = { sport, hyper, coupe, muscle, hatch, wagon, sedan, suv, pickup, van, truck, taxi, patrol, interceptor, swat, armor };

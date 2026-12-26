@@ -91,7 +91,7 @@ export class CameraRig {
 
     let fov = 62;
     let near = 0.3;
-    model.cabin.visible = this.view !== 'inside';
+    model.cabin.visible = model.under.visible = this.view !== 'inside';
     if (this.view === 'inside') model.enter?.();
     if (model.cockpit) model.cockpit.group.visible = this.view === 'inside';
 

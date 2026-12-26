@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Glows } from '../fx/Glows';
 import type { Lights } from '../fx/Lights';
-import { damp } from '../core/math';
+import { clamp, damp } from '../core/math';
 import { AIR } from '../world/air';
 import { STEP_DT } from '../core/physics';
 import { createVehicleModel, lampSpots, type VehicleModel } from './models';
@@ -53,6 +53,8 @@ export class VehicleView {
         g.rotateY(w.steer);
         g.rotateX(w.spin + w.spinRate * lag);
         g.scale.set(w.flat ? 1.22 : 1, w.flat ? 0.84 : 1, w.flat ? 0.84 : 1);
+        const arm = m.arms[i];
+        if (arm) arm.g.rotation.z = Math.asin(clamp((g.position.y - s.wheelR) / arm.len, -0.9, 0.9));
       });
     }
     this.brake = damp(this.brake, car.braking > 0.05 || car.handbrake ? 1 : 0, 24, dt);

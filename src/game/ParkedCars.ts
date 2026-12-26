@@ -9,7 +9,7 @@ import { type Body, carBody } from './carBody';
 import type { Fleet, FleetItem } from './Fleet';
 
 export interface Parked extends FleetItem { spec: VehicleSpec; body: Body; home: ParkedSpot; moved: boolean }
-const MIX: VariantId[] = ['sedan', 'sedan', 'sedan', 'sedan', 'suv', 'suv', 'pickup', 'sport'];
+const MIX: VariantId[] = ['sedan', 'sedan', 'sedan', 'wagon', 'hatch', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'coupe', 'sport'];
 
 /** 路边停放的车：真实刚体，可以被撞开 */
 export class ParkedCars {
