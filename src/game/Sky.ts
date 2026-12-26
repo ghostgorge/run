@@ -7,7 +7,6 @@ import { GROUPS, STEP_DT } from '../core/physics';
 import { settings } from '../core/settings';
 import { type Beat, Desk, type Facts } from '../news/Desk';
 import { LiveView } from '../news/LiveView';
-import { Voice } from '../news/Voice';
 import { heading } from '../police/Pursuit';
 import { AIR } from '../world/air';
 import { districtAt } from '../world/layout';
@@ -27,7 +26,6 @@ const ZERO = new Vector3();
 export class Sky {
   readonly group = new Group();
   readonly desk = new Desk();
-  readonly voice = new Voice();
   readonly live = new LiveView();
   readonly news: Chopper;
   state: 'base' | 'come' | 'on' | 'home' = 'base';
@@ -66,7 +64,7 @@ export class Sky {
     this.laser = new Mesh(new CylinderGeometry(0.012, 0.012, 1, 5, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.6, blending: AdditiveBlending, depthWrite: false }));
     this.laser.frustumCulled = false;
     this.group.add(this.police.root, this.press.root, this.beam, this.laser);
-    this.desk.onStory = (s, cut) => { g.ui.headline(s.head, s.sub); this.voice.say(s.say, cut); };
+    this.desk.onStory = (s, cut) => { g.ui.headline(s.head, s.sub); g.voice.news(s.clip, cut); };
     this.show();
   }
   private show() {
@@ -88,7 +86,7 @@ export class Sky {
     this.bye = this.high = 0;
     this.mode = 'pip';
     this.desk.stop();
-    this.voice.stop();
+    this.g.voice.stop('desk');
     this.g.audio.duck = 1;
     this.g.ui.live(null);
     this.show();
@@ -97,10 +95,10 @@ export class Sky {
   toggle() {
     const { ui } = this.g;
     if (!settings.live) { settings.live = true; this.mode = 'pip'; ui.toast(this.state === 'on' ? '直播小窗打开' : '新闻直播打开，直升机到场后开播'); if (this.state === 'on') this.live.cut(); } else if (!this.airing) ui.toast('新闻直升机还没到，2 星以上才会来');
-    else if (this.mode === 'pip') { this.mode = 'full'; this.live.cut(); ui.toast('直播全屏，按 N 关掉'); } else { this.mode = 'pip'; settings.live = false; this.voice.stop(); ui.toast('直播关掉了，按 N 再打开'); }
+    else if (this.mode === 'pip') { this.mode = 'full'; this.live.cut(); ui.toast('直播全屏，按 N 关掉'); } else { this.mode = 'pip'; settings.live = false; this.g.voice.stop('desk'); ui.toast('直播关掉了，按 N 再打开'); }
     this.sync();
   }
-  sync() { this.g.ui.live(this.airing ? this.mode : null); if (!settings.live || !settings.voice) this.voice.stop(); }
+  sync() { this.g.ui.live(this.airing ? this.mode : null); if (!settings.live || !settings.voice) this.g.voice.stop('desk'); }
 
   // ───────── 播报 ─────────
   facts(): Facts {
@@ -164,7 +162,7 @@ export class Sky {
     // 追捕结束，再播一会儿就收工
     if ((this.bye += dt) > 11 && !pursuit.isBusted) this.leave();
   }
-  private off() { this.desk.stop(); this.voice.stop(); this.g.ui.live(null); }
+  private off() { this.desk.stop(); this.g.voice.stop('desk'); this.g.ui.live(null); }
   private leave() {
     const a = Math.atan2(this.news.pos.x - this.g.me.pos.x, this.news.pos.z - this.g.me.pos.z);
     this.away.set(this.news.pos.x + Math.sin(a) * 900, this.news.pos.y + 40, this.news.pos.z + Math.cos(a) * 900);
@@ -222,7 +220,7 @@ export class Sky {
       this.desk.update(dt, this.facts());
       g.ui.liveClock(g.pursuit.wanted.stats.time);
     }
-    g.audio.duck = damp(g.audio.duck, this.voice.speaking ? 0.62 : 1, 5, dt);
+    g.audio.duck = damp(g.audio.duck, g.voice.onAir ? 0.5 : g.voice.onRadio ? 0.78 : 1, 6, dt);
   }
   /** 云台转向某点 */
   private point(m: ChopperModel, at: Vector3) {

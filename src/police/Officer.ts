@@ -36,7 +36,6 @@ export interface Brief {
   shooters: number;
   rand: () => number;
   shoot(o: Officer, from: Vector3, dir: Vector3): void;
-  shout(o: Officer): void;
 }
 export type Duty = 'chase' | 'fight' | 'search' | 'board' | 'wait';
 type Place = { x: number; y: number; z: number };

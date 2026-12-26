@@ -7,6 +7,7 @@ import { type Physics, STEP_DT } from '../core/physics';
 import type { Parked } from '../game/ParkedCars';
 import type { TrafficCar, Traffic } from '../traffic/Traffic';
 import type { VariantId } from '../vehicle/variants';
+import { type Clip, type Cue, caption } from '../voice/script';
 import type { CarBox } from '../foot/Walker';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import type { RoadNetwork } from '../world/network';
@@ -22,7 +23,8 @@ import { type Crime, Wanted } from './Wanted';
 
 export interface PursuitEvents {
   /** 警用电台字幕 */
-  radio(text: string): void;
+  /** 电台：字幕和要念的录音 */
+  radio(text: string, cue: Cue): void;
   stars(now: number, before: number): void;
   lost(): void;
   spotted(): void;
@@ -41,7 +43,7 @@ export interface PursuitEvents {
   /** 直升机上的狙击手开枪 */
   snipe?(from: Vector3, dir: Vector3): void;
   /** 直升机的通话 */
-  sky?(text: string): void;
+  sky?(text: string, cue: Cue): void;
 }
 export const BLOCK_NAME: Record<BlockKind, string> = { check: '检查站', spikes: '地刺', wall: '路障', fortress: '封锁线' };
 const DIRS = ['南', '东南', '东', '东北', '北', '西北', '西', '西南'];
@@ -96,7 +98,7 @@ export class Pursuit {
     this.rand = makeRng(seed);
     this.scene = { physics, graph, player: null as unknown as Suspect, wanted: this.wanted, trail: this.trail, resp: RESPONSE[0], spots: [], lane: null, obstacles: [], rand: this.rand };
     this.squad = new Squad(physics, this.wanted, this.rand, { shoot: (o, a, d) => on.shoot?.(o, a, d), ran: (o, v, c) => on.ran?.(o, v, c) });
-    this.air = new AirUnit(physics, this.rand, { say: (t) => (on.sky ?? on.radio)(t), fire: (a, d) => on.snipe?.(a, d) });
+    this.air = new AirUnit(physics, this.rand, { say: (t, c) => (on.sky ?? on.radio)(t, c), fire: (a, d) => on.snipe?.(a, d) });
     const w = this.wanted;
     w.onStars = (now, before) => {
       if (now > before) {
@@ -106,11 +108,12 @@ export class Pursuit {
       }
       on.stars(now, before);
     };
-    w.onLost = () => { on.lost(); on.radio('指挥中心：目标丢失，各单位在最后目击点周围展开搜索。'); };
-    w.onSpotted = () => { this.trail.clear(); on.spotted(); on.radio(`巡逻单位：发现目标，正在${this.road ? this.road : '野外'}，继续追。`); };
-    w.onClear = () => { on.escaped({ ...w.stats }); this.dismiss(); on.radio('指挥中心：搜索结束，各单位恢复巡逻。'); };
+    w.onLost = () => { on.lost(); this.say(pick(this.rand, ['dLost1', 'dLost2'])); };
+    w.onSpotted = () => { this.trail.clear(); on.spotted(); const c = pick(this.rand, ['uSpot1', 'uSpot2'] as const); on.radio(`${caption(c)}${this.road ? `在${this.road}。` : ''}`, c); };
+    w.onClear = () => { on.escaped({ ...w.stats }); this.dismiss(); this.say('dClear'); };
   }
 
+  private say(c: Clip) { this.on.radio(caption(c), c); }
   /** 是否有警察看着玩家（巡逻车也算） */
   private witnessed(p: Suspect) {
     if (this.air.sees || this.units.some((u) => u.sees) || this.squad.officers.some((o) => o.view)) return true;
@@ -361,7 +364,7 @@ export class Pursuit {
     }
     if ((this.radioTimer -= dt) <= 0) {
       this.radioTimer = 13 + this.rand() * 7;
-      if (wanted.state === 'chase' && this.seen && this.known && !this.air.sees && player.vel.length() > (player.onFoot ? 3 : 6)) this.on.radio(`指挥中心：${this.suspect}${this.road ? `沿${this.road}` : ''}向${heading(player.vel.x, player.vel.z)}逃窜。`);
+      if (wanted.state === 'chase' && this.seen && this.known && !this.air.sees && player.vel.length() > (player.onFoot ? 3 : 6)) { const dir = heading(player.vel.x, player.vel.z); this.on.radio(`指挥中心：${this.suspect}${this.road ? `沿${this.road}` : ''}向${dir}逃窜。`, { road: this.road, dir }); }
     }
   }
   private drop(u: PoliceUnit) {
@@ -495,10 +498,8 @@ export class Pursuit {
     this.blocks.push(b);
     this.garrison(b);
     const road = plan.road.name;
-    this.on.radio({
-      check: `指挥中心：${road}设检查站，拦下${this.suspect}。`, spikes: `机动单位：${road}已铺好地刺，把他往这边赶。`,
-      wall: `指挥中心：${road}路障就位，不要放过去。`, fortress: `特警指挥：${road}全线封锁，装甲车顶住。`,
-    }[kind]);
+    const cue = ({ check: 'dCheck', spikes: 'uSpikes', wall: 'dWall', fortress: 'sWall' } as const)[kind];
+    this.on.radio(caption(cue).replace('：', `：${road}，`), cue);
     return true;
   }
 }

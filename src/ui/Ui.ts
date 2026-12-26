@@ -492,7 +492,7 @@ export class Ui {
         ...row('s-shake', '镜头震动', check('s-shake', () => settings.shake, (v) => { settings.shake = v; })),
         ...row('s-flow', '时间和天气会变', check('s-flow', () => settings.flow, (v) => { settings.flow = v; }), '关掉就一直停在出发时的样子'),
         ...row('s-live', '新闻直播', check('s-live', () => settings.live, (v) => { settings.live = v; }), '2 星起有新闻直升机跟拍，按 N 放大'),
-        ...row('s-voice', '播音员语音', check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), '系统里要有中文语音'),
+        ...row('s-voice', '人声配音', check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), '播音员、电台、警察和路人的说话声'),
         ...row('s-fps', '显示帧率', check('s-fps', () => settings.fps, (v) => { settings.fps = v; show(this.d.fps, v); })))),
       h('div', {}, h('h3', {}, '开车'), keys(KEY_HELP), pad(PAD_HELP)),
       h('div', {}, h('h3', {}, '步行'), keys(FOOT_HELP), pad(PAD_FOOT))));

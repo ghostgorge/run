@@ -22,6 +22,9 @@ import { AIR } from '../world/air';
 import { Climate, type SkyKind, TIMES, WEATHER } from '../world/climate';
 import { BROKEN } from '../vehicle/damage';
 import { Ui } from '../ui/Ui';
+import { Chatter } from '../voice/Chatter';
+import { Player as VoicePlayer } from '../voice/Player';
+import { caption, type Cue, URGENT } from '../voice/script';
 import { dashInfo } from '../vehicle/cockpit';
 import { VEHICLES } from '../vehicle/specs';
 import type { DriveInput, VehiclePhysics } from '../vehicle/VehiclePhysics';
@@ -63,6 +66,8 @@ export class Game {
   readonly world = new World();
   readonly input: Input;
   readonly audio = new GameAudio();
+  readonly voice = new VoicePlayer();
+  readonly chatter = new Chatter(this.voice, (p) => this.hear(p));
   readonly fx = new Effects();
   readonly ui: Ui;
   physics!: Physics;
@@ -127,6 +132,7 @@ export class Game {
   manual = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
+    this.audio.onReady = (c, end, street) => this.voice.attach(c, end, street, () => this.audio.squelch());
     this.input = new Input(canvas);
     this.ui = new Ui({
       vehicle: (i) => this.pickVehicle(i),
@@ -258,15 +264,17 @@ export class Game {
     this.traffic = new Traffic(this.physics, graph);
     this.traffic.occupied = (p) => (this.car && this.car.pos.distanceTo(p) < 16) || this.rides.left.some((r) => r.car.pos.distanceTo(p) < 10) || (this.street?.on && this.street.player.pos.distanceTo(p) < 14) || this.pursuit.units.some((u) => u.car.pos.distanceTo(p) < 13);
     const see = (p: Vector3) => this.fleet.visible(p);
-    this.traffic.onHit = (_c, by, v) => { if (by === this.car && v > 4) this.pursuit.crime('hitCar', this.car, clamp(v / 12, 0.4, 1.6)); };
+    this.traffic.onHit = (_c, by, v) => { if (by === this.car && v > 4) { this.pursuit.crime('hitCar', this.car, clamp(v / 12, 0.4, 1.6)); if (v < 14) this.chatter.rude(_c.pos, _c.id); } };
     this.pursuit = new Pursuit(this.physics, graph, this.world.net, this.traffic, this.parked.cars, {
-      radio: (t) => { this.ui.radio(t); this.audio.squelch(); },
+      radio: (t, c) => this.radio(t, c),
       stars: (now, before) => {
         if (now > before) {
           this.ui.starPop();
           this.audio.alert(true);
           this.ui.alert(`${now} 星`, RESPONSE[now].title);
-          this.sky.beat('stars');
+          if (now > 1) this.sky.beat('stars');
+          const c = (['dStar1', 'dStar2', 'dStar3', 'dStar4', 'dStar5'] as const)[now - 1];
+          this.radio(caption(c), c);
         }
       },
       lost: () => this.sky.beat('lost'),
@@ -274,7 +282,7 @@ export class Game {
       escaped: (s) => { this.sky.beat('escaped'); this.audio.alert(false); this.ui.banner('甩掉了', Ui.summary(s) + (this.car.flats && !this.street.on ? '。按 R 换轮胎、修车' : '')); },
       busted: () => this.fail(true),
       snipe: (from, dir) => this.street.snipe(from, dir),
-      sky: (t) => { this.ui.radio(t); this.audio.squelch(); if (t.includes('起飞')) this.sky.beat('air'); },
+      sky: (t, c) => { this.radio(t, c); if (c === 'dAir') this.sky.beat('air'); },
       shoot: (o, from, dir) => this.street.enemyFire(o, from, dir),
       ran: (o, v, box) => {
         const near = Math.max(0, 1 - o.pos.distanceTo(this.me.pos) / 60);
@@ -286,12 +294,31 @@ export class Game {
         const near = Math.max(0, 1 - u.car.pos.distanceTo(this.me.pos) / 90);
         if (k > 3 && near > 0) { this.audio.crash(k * near * near); this.fx.sparks(_v.copy(u.car.pos).addScaledVector(u.car.up, 0.5).addScaledVector(u.car.impactDir, -0.9), u.car.vel, k); }
       },
-      unitWrecked: (u) => { if (u.dist < 120) this.sky.beat('wreck'); this.fx.shards(_v.copy(u.car.pos).setY(u.car.pos.y + 0.8), u.car.vel, [0.1, 0.1, 0.11], 14); },
-      ranBlock: () => this.sky.beat('runBlock'),
+      unitWrecked: (u) => { if (u.dist < 120) { this.sky.beat('wreck'); this.radio(caption('uWreck'), 'uWreck'); } this.fx.shards(_v.copy(u.car.pos).setY(u.car.pos.y + 0.8), u.car.vel, [0.1, 0.1, 0.11], 14); },
+      ranBlock: () => { this.sky.beat('runBlock'); this.radio(caption('uThrough'), 'uThrough'); },
       block: (k) => { this.sky.beat(k); this.ui.alert(`前方${BLOCK_NAME[k]}`, { check: '从缺口冲过去，或者绕道', spikes: '靠边躲开，压上去会爆胎', wall: '撞开缝隙，或者绕道', fortress: '装甲车封路，最好掉头' }[k]); this.audio.tick(true); },
     }, see);
   }
   private bustedTime = 0;
+  /** 电台：字幕加录音；没有录音的设备至少有一声电流音 */
+  radio(text: string, cue: Cue) {
+    this.ui.radio(text);
+    if (!settings.voice) this.audio.squelch();
+    else if (typeof cue === 'string') this.voice.radio(cue, URGENT.has(cue));
+    else this.voice.report(cue.road, cue.dir);
+  }
+  private chat() {
+    const { pursuit, me } = this;
+    this.chatter.step(STEP_DT, { onFoot: !!me.onFoot, speed: me.vel.length(), stars: pursuit.wanted.stars, chase: pursuit.wanted.state === 'chase' && !pursuit.isBusted, officers: pursuit.squad.officers, units: pursuit.units });
+  }
+  /** 声音从哪边来、有多远 */
+  readonly hear = (p: Vector3) => {
+    const cam = this.rig.camera;
+    _v.copy(p).sub(cam.position);
+    const distance = _v.length();
+    const e = cam.matrixWorld.elements;
+    return { distance, pan: (_v.x * e[0] + _v.y * e[1] + _v.z * e[2]) / (distance || 1) };
+  };
   /** 一局结束：被捕或被击倒 */
   fail(caught: boolean) {
     if (this.mode === 'busted') return;
@@ -301,6 +328,7 @@ export class Game {
     this.input.unlock();
     this.ui.busted({ ...this.pursuit.wanted.stats }, caught);
     this.sky.beat(caught ? 'busted' : 'dropped');
+    if (caught) this.voice.shout('aBust', { distance: 3, pan: 0 });
     this.audio.alert(false);
   }
   /** 换成另一辆车；原来那辆留在原地 */
@@ -344,6 +372,8 @@ export class Game {
     this.view.lights = null;
     this.ui.hush();
     this.sky.reset();
+    this.voice.silence();
+    this.chatter.reset();
     this.car.repair();
     this.pursuit.begin(this.stars, this.car);
   }
@@ -449,6 +479,7 @@ export class Game {
   start() {
     if (this.mode !== 'garage' || this.busy) return;
     this.audio.start();
+    void this.voice.preload();
     this.audio.tick(true);
     this.blendFrom(1.25);
     this.rig.camera.clearViewOffset();
@@ -479,7 +510,7 @@ export class Game {
   private blendTime = 1;
 
   // ───────── 暂停 / 地图 / 复位 ─────────
-  pause() { this.mode = 'pause'; this.sky.voice.stop(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
+  pause() { this.mode = 'pause'; this.voice.silence(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
   openMap() {
     this.mode = 'map';
     this.wantLock = false;
@@ -631,7 +662,7 @@ export class Game {
     this.world.night.update(this.climate.mood.dense);
     this.rain.update(cam.position, this.sky.full ? _v.set(0, 0, 0) : this.me.vel, this.rig.inside && !this.street.on && !this.sky.full && this.mode === 'drive' ? (this.car.spec.bike ? 0.9 : 2.6) : 0.6, dt);
     this.expose(dt);
-    this.sound(driving);
+    this.sound(driving, dt);
     if (this.pursuit.known) this.pursuit.suspect = this.describe();
     if (driving || busted) this.hud(dt);
     if (draw) { this.paint(cam); this.fx.afterRender(); }
@@ -747,7 +778,7 @@ export class Game {
     car.post();
     rides.post();
     traffic.post();
-    if (chase) { pursuit.post(this.me); street.step(driving); this.sky.step(); }
+    if (chase) { pursuit.post(this.me); street.step(driving); this.sky.step(); this.chat(); }
     if (this.mode === 'garage') return;
     for (const u of pursuit.units) if (u.dist < 110) { this.fx.step(u.car); this.wrecks.rub(u.car, false); }
     this.fx.step(car);
@@ -897,7 +928,7 @@ export class Game {
 
   private slipLevel = 0;
   private offLevel = 0;
-  private sound(active: boolean) {
+  private sound(active: boolean, dt: number) {
     const { car } = this;
     let slip = 0;
     let off = 0;
@@ -912,6 +943,7 @@ export class Game {
     this.offLevel = damp(this.offLevel, n ? off / n : 0, 10, 1 / 60);
     const walk = this.street.on;
     const inside = this.rig.inside && !walk;
+    this.voice.step(dt, active || this.mode === 'busted');
     const own = this.ride.siren && !walk ? [{ distance: 14, pan: 0, doppler: 1, phase: 0.3 }] : [];
     this.audio.rotor(active ? this.sky.noise(this.eye) : [], inside);
     this.audio.siren(active ? [...own, ...this.sirens()] : [], inside);

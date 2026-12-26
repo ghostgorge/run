@@ -4,11 +4,12 @@ import { clamp, clamp01, type Rng } from '../core/math';
 import { GROUPS, type Physics } from '../core/physics';
 import type { Suspect } from '../police/suspect';
 import type { Wanted } from '../police/Wanted';
+import { type Clip, type Cue, caption } from '../voice/script';
 import { Chopper, Orbit } from './Chopper';
 
 export interface AirEvents {
   /** 空中单位的电台 */
-  say(text: string): void;
+  say(text: string, cue: Cue): void;
   /** 空中狙击手开火 */
   fire?(from: Vector3, dir: Vector3): void;
 }
@@ -85,9 +86,10 @@ export class AirUnit {
     if (this.hp > 0) return false;
     this.leave('hurt');
     this.wait = 70;
-    this.on.say('空警一号：机身中弹，液压报警，我们先撤！');
+    this.call('pHit');
     return true;
   }
+  private call(c: Clip) { this.on.say(caption(c), c); }
   private leave(state: 'home' | 'hurt') {
     this.state = state;
     this.sees = this.view = false;
@@ -152,7 +154,7 @@ export class AirUnit {
       this.hp = HEALTH;
       this.state = 'come';
       this.spot.copy(p.pos);
-      this.on.say('指挥中心：空警一号已起飞，赶往现场。');
+      this.call('dAir');
       return;
     }
     if (this.state === 'home' || this.state === 'hurt') {
@@ -163,7 +165,7 @@ export class AirUnit {
     }
     if (!wanted.stars) { this.leave('home'); return; }
     this.fuel -= dt;
-    if (this.fuel <= 0 && this.aim === 0) { this.leave('home'); this.wait = REFUEL; this.on.say('空警一号：油量不足，返航加油，请地面单位继续跟。'); return; }
+    if (this.fuel <= 0 && this.aim === 0) { this.leave('home'); this.wait = REFUEL; this.call('pFuel'); return; }
     const last = _b.set(wanted.last.x, wanted.last.y, wanted.last.z);
     const chase = wanted.state === 'chase';
     const target = chase ? p.pos : last;
@@ -171,7 +173,7 @@ export class AirUnit {
     if (this.state === 'come' && flat < 110) { this.state = chase ? 'track' : 'search'; this.talk = 2; }
     if (this.state !== 'come') {
       const now = chase ? 'track' : 'search';
-      if (now !== this.state) { this.state = now; this.sweep = 0; this.lit = 0; if (now === 'search') this.on.say('空警一号：目标从视野里消失，开始用探照灯搜索。'); }
+      if (now !== this.state) { this.state = now; this.sweep = 0; this.lit = 0; if (now === 'search') this.call('pSearch'); }
     }
     // 追捕时绕着目标盘旋；搜索时在搜索圈里兜圈
     if (this.state === 'search') {
@@ -201,7 +203,8 @@ export class AirUnit {
     if ((this.talk -= dt) <= 0 && this.state === 'track' && this.sees) {
       this.talk = 15 + this.rand() * 9;
       const v = p.vel.length();
-      this.on.say(p.onFoot ? `空警一号：目标在步行，${road ? `${road}附近` : '野外'}，灯光已经锁住。` : v < 3 ? '空警一号：目标停下了，地面单位可以靠上去。' : `空警一号：目标在我下方，${road || '野外'}，时速${Math.round((v * 3.6) / 10) * 10}。`);
+      const c: Clip = p.onFoot ? 'pFoot' : v < 3 ? 'pStop' : v > 33 ? 'pTrack2' : 'pTrack1';
+      this.on.say(road ? caption(c).replace('：', `：${road}，`) : caption(c), c);
     }
   }
   /** 五星时机上狙击手压制：先用红点瞄准，给玩家躲开的时间 */

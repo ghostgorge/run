@@ -20,6 +20,7 @@ import { type TrafficCar, yawOf } from '../traffic/Traffic';
 import { VARIANTS } from '../vehicle/variants';
 import type { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import { Dents } from '../vehicle/damage';
+import { caption } from '../voice/script';
 import type { Game } from './Game';
 import type { Parked } from './ParkedCars';
 import type { Ride } from './Rides';
@@ -196,7 +197,7 @@ export class Street {
     const { g } = this;
     const p = this.exitSpot(car, [1, -1]) ?? { x: car.pos.x, y: car.pos.y, z: car.pos.z };
     const s = Math.sign((p.x - car.pos.x) * car.left.x + (p.z - car.pos.z) * car.left.z) || 1;
-    this.crowd.eject(p.x, p.y, p.z, Math.atan2(car.left.x * s, car.left.z * s), car.left.x * s * 2.4, car.left.z * s * 2.4);
+    g.chatter.robbed(this.crowd.eject(p.x, p.y, p.z, Math.atan2(car.left.x * s, car.left.z * s), car.left.x * s * 2.4, car.left.z * s * 2.4));
     g.pursuit.crime('carjack', this.player);
     this.crowd.panic(p.x, p.z, 25);
   }
@@ -323,6 +324,7 @@ export class Street {
     g.pursuit.fired(player, w.loud);
     g.sky?.beat('shots');
     this.crowd.panic(player.pos.x, player.pos.z, 48);
+    g.chatter.scare(this.crowd.list);
   }
   /** 玩家的子弹打中了什么 */
   private resolve(h: Hit, damage: number, dir: Vector3): 'none' | 'hit' | 'down' {
@@ -331,7 +333,7 @@ export class Street {
     if (h.kind === 'person') {
       g.fx.puff(h.at, 0.5);
       const o = g.pursuit.squad.officers.find((q) => q.body === h.person);
-      if (o) { const fell = g.pursuit.wound(o, damage * (h.head ? 2.7 : 1), dir, player); if (fell) g.sky?.beat('downed'); return fell ? 'down' : 'hit'; }
+      if (o) { const fell = g.pursuit.wound(o, damage * (h.head ? 2.7 : 1), dir, player); g.chatter.hurt(o); if (fell) { g.sky?.beat('downed'); g.radio(caption('uDown'), 'uDown'); } return fell ? 'down' : 'hit'; }
       const c = this.crowd.list.find((q) => q.walker === h.person);
       if (c && c.walker.down <= 0) { this.crowd.drop(c, dir); g.pursuit.crime('runOver', player, 0.8); return 'hit'; }
       return 'none';

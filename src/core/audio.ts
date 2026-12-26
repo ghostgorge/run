@@ -11,7 +11,7 @@ export interface Around {
   /** 身边最近驶过的车 */ pass: { k: number; pan: number };
   /** 发动机状况 0..1 */ health: number;
 }
-/** 全部声音实时合成，不需要音频文件 */
+/** 音效全部实时合成，不需要音频文件；人声在 src/voice */
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -33,6 +33,8 @@ export class GameAudio {
   /** 播音员说话时把别的声音压低一点 */
   duck = 1;
   private spec: VehicleSpec | null = null;
+  /** 声音系统起来后，把配音接进来：末端的限幅器、户外总线 */
+  onReady: (ctx: AudioContext, end: AudioNode, street: AudioNode) => void = () => undefined;
 
   /** 必须在用户操作后调用 */
   start() {
@@ -124,6 +126,7 @@ export class GameAudio {
       this.rotors.push({ whup, low, out, pan, lfo, whine });
     }
     if (this.spec) this.setVehicle(this.spec);
+    this.onReady(c, limit, this.outdoor);
   }
   /** 头顶的直升机，最多两架 */
   rotor(list: { distance: number; pan: number; doppler: number }[], inside: boolean) {

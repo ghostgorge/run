@@ -31,7 +31,7 @@ export class Squad {
     this.field = new Field(physics);
     this.brief = {
       field: this.field, player: null as unknown as Suspect, wanted, lethal: false, sight: 90, exposure: 1, known: true, cars: [], officers: this.officers, shooters: 2, rand,
-      shoot: (o, a, d) => on.shoot(o, a, d), shout: () => undefined,
+      shoot: (o, a, d) => on.shoot(o, a, d),
     };
   }
   get active() { return this.officers.filter((o) => !o.dead); }
