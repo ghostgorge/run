@@ -5,9 +5,11 @@ import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
 import { SKY_KINDS, TIMES, WEATHER } from '../world/climate';
 import { SPAWNS, WORLD_HALF } from '../world/layout';
 import { css, h, show } from './dom';
+import { money } from '../race/store';
+import type { JobCard, OfferCard } from '../game/Jobs';
 import { TuneUi } from './TuneUi';
 import { RaceUi, type RaceEventsUi } from './RaceUi';
-import { drawBigMap, type Intel, MiniMap } from './map';
+import { drawBigMap, type Intel, LABELS, MiniMap, SIZE, toMap } from './map';
 
 export interface UiEvents {
   vehicle(i: number): void;
@@ -20,6 +22,9 @@ export interface UiEvents {
   garage(): void;
   reset(): void;
   closeMap(): void;
+  /** 地图上点了委托人；暂停菜单里放弃委托 */
+  track(i: number): void;
+  quitJob(): void;
   teleport(i: number): void;
   settings(): void;
   /** 出发的时刻或天气换了 */
@@ -48,19 +53,19 @@ function star() {
   return s;
 }
 const clock = (s: number) => t('{0} 分 {1} 秒', Math.floor(s / 60), String(Math.floor(s % 60)).padStart(2, '0'));
-const START_HINT = ['自由驾驶，不惹事就没人管', '两辆巡逻车跟着你', '三辆巡逻车，前方有检查站', '追击车加入，路上有地刺', '特警封路，会主动撞你', '全城封锁，装甲车出动'];
+const START_HINT = ['没人管你，可以到处接单', '两辆巡逻车跟着你', '三辆巡逻车，前方有检查站', '追击车加入，路上有地刺', '特警封路，会主动撞你', '全城封锁，装甲车出动'];
 export interface ChaseStats { time: number; top: number; distance: number; wrecked: number; downed: number }
 export type Pursued = 'clean' | 'chase' | 'search';
 
 type Help = [string[], string][];
 const KEY_HELP: Help = [
-  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['Shift'], '氮气（赛车时，或装了氮气）'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、修车'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'],
+  [['W', 'S'], '油门 / 刹车、倒车'], [['A', 'D'], '转向'], [['空格'], '手刹甩尾'], [['Shift'], '氮气（赛车时，或装了氮气）'], [['F'], '下车'], [['V'], '切换视角'], [['C'], '看后面'], [['R'], '回到路上、修车'], [['M'], '地图'], [['H'], '喇叭、警笛'], [['N'], '新闻直播：小窗、全屏、关'], [['L'], '车灯（夜里关灯不容易被发现）'], [['E'], '接单、付喷漆钱'],
 ];
 const FOOT_HELP: Help = [
-  [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '推开'], [['V'], '换肩、拉远'],
+  [['W', 'A', 'S', 'D'], '走动'], [['Shift'], '冲刺'], [['F'], '上车、抢车'], [['右键'], '瞄准'], [['左键'], '开火'], [['Q'], '贴住掩体'], [['C'], '蹲下'], [['空格'], '跳、翻越'], [['R'], '换弹'], [['滚轮'], '换枪'], [['E'], '接单、推开警察'], [['V'], '换肩、拉远'],
 ];
-const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，RB 氮气，Y 下车，B 视角，X 回到路上，方向键下切换直播。';
-const PAD_FOOT = '步行：LT 瞄准，RT 开火，按下左摇杆冲刺，A 跳，B 蹲，X 换弹，Y 上车，LB 掩体，RB 换枪，方向键上推开。';
+const PAD_HELP = '开车：RT 油门，LT 刹车，左摇杆转向，A 手刹，RB 氮气，Y 下车，B 视角，X 回到路上，方向键上接单，方向键下切换直播。';
+const PAD_FOOT = '步行：LT 瞄准，RT 开火，按下左摇杆冲刺，A 跳，B 蹲，X 换弹，Y 上车，LB 掩体，RB 换枪，方向键上接单或推开警察。';
 const kbd = (k: string) => h('kbd', {}, t(k));
 const pct = (v: number) => `${((v + WORLD_HALF) / (WORLD_HALF * 2)) * 100}%`;
 
@@ -94,7 +99,8 @@ export class Ui {
     hp: h('i'), hpBox: h('div', { class: 'hp' }), gun: h('div', { class: 'gun', hidden: true }), gunName: h('span'), mag: h('b'), spare: h('span', { class: 'spare' }),
     cross: h('div', { class: 'cross', hidden: true }), mark: h('div', { class: 'mark' }), pain: h('div', { class: 'pain' }), wedge: h('div', { class: 'wedge' }),
     prompt: h('div', { class: 'prompt', role: 'status', hidden: true }), eye: h('div', { class: 'eye', hidden: true }), eyeText: h('span'), eyeBar: h('i'),
-    footKeys: h('div', { class: 'keys off' }), arrestText: h('b'),
+    footKeys: h('div', { class: 'keys off' }), arrestText: h('b'), paint: h('section', { class: 'paint', hidden: true, 'aria-label': t('喷漆店') }),
+    offer: h('section', { class: 'offer', hidden: true, role: 'status' }), job: h('section', { class: 'job', hidden: true, 'aria-label': t('委托') }),
   };
   // 新闻直播
   private readonly tv = {
@@ -295,7 +301,7 @@ export class Ui {
     this.hud = h('div', { class: 'hud', hidden: true },
       this.race.tags, d.radar, this.race.hud, this.race.sign, this.race.count,
       d.street, d.wanted, d.radio, d.alert, d.arrest, d.banner,
-      d.dash, d.gun, d.cross, d.mark, d.prompt, d.keys, d.footKeys, d.fps);
+      d.dash, d.gun, d.cross, d.mark, d.prompt, d.offer, d.paint, d.job, d.keys, d.footKeys, d.fps);
     const { tv } = this;
     tv.lower.append(tv.head, tv.sub);
     tv.crawl.append(tv.run);
@@ -395,7 +401,7 @@ export class Ui {
     if (v <= 0) { if (arrest.classList.contains('fix')) { arrest.classList.remove('fix'); show(arrest, false); } return; }
     arrest.classList.add('fix');
     show(arrest, true);
-    this.d.arrestText.textContent = t('正在修车、换漆');
+    this.d.arrestText.textContent = t('正在修车');
     this.d.arrestBar.style.transform = `scaleX(${v.toFixed(3)})`;
   }
   radio(text: string) {
@@ -420,7 +426,7 @@ export class Ui {
     this.bannerTimer = window.setTimeout(() => banner.classList.remove('on'), 5000);
   }
   /** 新开一局时清掉旧的提示 */
-  hush() { for (const e of [this.d.radio, this.d.alert, this.d.banner, this.toastEl]) e.classList.remove('on'); this.arrest(0); this.condition([false, false, false, false]); this.fixing(0); this.prompt(null); this.stealth(null, ''); this.aim(false, 0, false); this.d.pain.classList.remove('on', 'low'); this.d.wedge.classList.remove('on'); }
+  hush() { for (const e of [this.d.radio, this.d.alert, this.d.banner, this.toastEl]) e.classList.remove('on'); this.arrest(0); this.condition([false, false, false, false]); this.fixing(0); this.paint(null); this.prompt(null); this.stealth(null, ''); this.aim(false, 0, false); this.d.pain.classList.remove('on', 'low'); this.d.wedge.classList.remove('on'); }
 
   // ───────── 步行 ─────────
   onFoot(on: boolean) {
@@ -471,6 +477,54 @@ export class Ui {
     wedge.classList.remove('on');
     void wedge.offsetWidth;
     wedge.classList.add('on');
+  }
+  private offerKey = '';
+  /** 委托人开出的条件；o 为 null 而 retry 有值时，提示可以重来 */
+  offer(o: OfferCard | null, retry = '') {
+    const key = o ? `${o.who}|${o.title}|${o.pay}` : retry;
+    if (key === this.offerKey) return;
+    this.offerKey = key;
+    const { offer } = this.d;
+    show(offer, !!key);
+    if (!o) { offer.replaceChildren(...(retry ? [h('footer', {}, kbd('E'), t('重来：{0}', retry))] : [])); return; }
+    offer.replaceChildren(
+      h('header', {}, h('b', {}, o.who), h('span', {}, o.again ? t('{0}，再来一单', o.trade) : t('{0}，第 {1} 单', o.trade, o.n)), h('em', {}, money(o.pay))),
+      h('h2', {}, o.title), h('p', {}, o.brief), h('footer', {}, kbd('E'), t('接单')));
+  }
+  private jobKey = '';
+  private readonly j = { who: h('b'), title: h('span'), left: h('time'), text: h('p'), note: h('strong'), far: h('span', { class: 'far' }), count: h('span', { class: 'count-of' }), bar: h('div', { class: 'load' }, h('span'), h('div', {}, h('i'))) };
+  /** 进行中的委托 */
+  job(c: JobCard | null) {
+    const { job } = this.d; const { j } = this;
+    this.hud?.classList.toggle('jobbing', !!c);
+    if (!c) { if (this.jobKey) { this.jobKey = ''; show(job, false); } return; }
+    const secs = Math.ceil(c.left ?? 0);
+    const left = c.left === null ? '' : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    const far = c.far === null ? '' : c.far < 995 ? t('{0} 米', Math.round(c.far / 10) * 10) : t('{0} 公里', (c.far / 1000).toFixed(1));
+    const key = [c.title, c.text, c.note, left, far, c.bar?.label, c.bar?.v.toFixed(2), c.count].join('|');
+    if (key === this.jobKey) return;
+    if (!this.jobKey) { job.replaceChildren(h('header', {}, j.who, j.title, j.left), j.text, j.note, h('footer', {}, j.far, j.count), j.bar); show(job, true); }
+    this.jobKey = key;
+    j.who.textContent = c.who; j.title.textContent = c.title; j.text.textContent = c.text; j.note.textContent = c.note; j.left.textContent = left; j.far.textContent = far;
+    j.count.textContent = c.count ? `${c.count[0]} / ${c.count[1]}` : '';
+    show(j.note, !!c.note); show(j.left, !!left); j.left.classList.toggle('hurry', c.left !== null && c.left < 15);
+    show(j.bar, !!c.bar);
+    if (c.bar) { (j.bar.children[0] as HTMLElement).textContent = c.bar.label; const i = j.bar.children[1].children[0] as HTMLElement; i.style.transform = `scaleX(${c.bar.v.toFixed(3)})`; i.classList.toggle('low', c.bar.v < 0.4); }
+  }
+  /** 有委托在做：暂停菜单里多一项“放弃委托” */
+  working(on: boolean) { show(this.drop, on); }
+  private drop!: HTMLElement;
+  /** 喷漆店里选颜色；null 收起 */
+  paint(p: { colors: number[]; i: number; was: number; cash: number; price: number } | null) {
+    const { paint } = this.d;
+    show(paint, !!p);
+    this.hud?.classList.toggle('painting', !!p);
+    if (!p) { paint.replaceChildren(); return; }
+    const old = p.colors[p.i] === p.was;
+    paint.replaceChildren(
+      h('header', {}, h('h2', {}, t('换个颜色')), h('span', {}, t('奖金'), h('b', { class: p.cash < p.price ? 'short' : '' }, money(p.cash)))),
+      h('div', { class: 'cans', role: 'radiogroup', 'aria-label': t('车身颜色') }, ...p.colors.map((c, k) => h('i', { role: 'radio', 'aria-checked': String(k === p.i), class: c === p.was ? 'was' : '', style: { '--c': css(c) } }))),
+      h('footer', {}, h('span', {}, kbd('A'), kbd('D'), t('选颜色')), h('span', { class: old ? 'no' : 'pay' }, kbd('E'), old ? t('现在就是这个颜色') : p.price ? t('喷漆 {0}', money(p.price)) : t('喷漆，委托人付钱')), h('span', {}, kbd('S'), t('不喷了'))));
   }
   prompt(key: string | null, text = '') {
     const k = key ? key + text : '';
@@ -544,7 +598,7 @@ export class Ui {
     const keys = (list: Help) => { const e = h('dl'); for (const [k, what] of list) e.append(h('dt', {}, ...k.map(kbd)), h('dd', {}, t(what))); return e; };
     const pad = (text: string) => h('p', { class: 'pad' }, t(text));
     this.pause = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': t('暂停') }, h('div', { class: 'pause panel' },
-      h('div', { class: 'acts' }, h('h2', {}, t('暂停')), act(t('继续'), on.resume, 'main'), act(t('回到路上'), on.reset), (this.again = act(t('重新开始比赛'), on.restart)), act(t('换车、换地点'), on.garage), desktop ? act(t('退出游戏'), () => desktop!.quit()) : null),
+      h('div', { class: 'acts' }, h('h2', {}, t('暂停')), act(t('继续'), on.resume, 'main'), act(t('回到路上'), on.reset), (this.drop = act(t('放弃委托'), on.quitJob)), (this.again = act(t('重新开始比赛'), on.restart)), act(t('换车、换地点'), on.garage), desktop ? act(t('退出游戏'), () => desktop!.quit()) : null),
       h('div', {}, h('h3', {}, t('设置')), h('div', { class: 'set' },
         h('span', {}, t('语言')), this.langButton(''),
         h('span', {}, t('画质')), seg,
@@ -572,16 +626,41 @@ export class Ui {
     this.mapCanvas = h('canvas', { width: '1600', height: '1600', role: 'img', 'aria-label': t('全图') });
     const box = h('div', { class: 'map' }, this.mapCanvas);
     SPAWNS.forEach((s, i) => box.append(h('button', { class: 'pin', onclick: () => this.on.teleport(i) }, t(s.name))));
+    box.append(this.givers);
     this.map = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': t('地图') }, h('div', { class: 'bigmap panel' }, h('header', {}, h('h2', {}, t('地图')), this.mapNote), box));
     this.map.addEventListener('click', (e) => { if (e.target === this.map) this.on.closeMap(); });
     this.map.style.pointerEvents = 'auto';
   }
   private readonly mapNote = h('p');
-  openMap(me: { x: number; z: number; yaw: number }, intel: Intel | null) {
+  private readonly givers = h('div');
+  openMap(me: { x: number; z: number; yaw: number }, intel: Intel | null, board: { x: number; z: number; name: string; trade: string; letter: string; title: string; pay: number }[] = []) {
     show(this.map, true);
-    this.map.classList.toggle('locked', !!intel);
-    this.mapNote.textContent = intel?.route ? t('比赛路线，按 M 关闭') : intel ? t('被追捕时不能传送，按 M 关闭') : t('点红色地名直接过去，按 M 关闭');
+    const locked = !!intel && !intel.free;
+    this.map.classList.toggle('locked', locked);
+    this.givers.replaceChildren(...board.map((b, i) => h('button', { class: 'pin giver', style: { left: pct(b.x), top: pct(b.z) }, onclick: () => this.on.track(i) }, h('b', {}, b.letter), h('span', {}, t(b.name), h('small', {}, `${t(b.title)} ${money(b.pay)}`)))));
+    if (!locked) this.spread();
+    if (intel?.jobs && board.length && !locked) intel = { ...intel, jobs: { ...intel.jobs, offers: [] } };
+    this.mapNote.textContent = intel?.route ? t('比赛路线，按 M 关闭') : intel?.jobs?.goals.length || intel?.jobs?.zone ? t('委托进行中，不能传送，按 M 关闭') : locked ? t('被追捕时不能传送，按 M 关闭') : t('点红色地名直接过去，点黄牌给你带路，按 M 关闭');
     drawBigMap(this.mapCanvas, this.base, me, true, intel);
+  }
+
+  /** 委托人的牌子往空的一边展开，不压住红色地名 */
+  private spread() {
+    const rect = (e: Element) => e.getBoundingClientRect();
+    const taken: { left: number; right: number; top: number; bottom: number }[] = [...this.map.querySelectorAll('.pin:not(.giver)')].map(rect);
+    const m = rect(this.mapCanvas);
+    for (const [s, x, z, px] of LABELS) { const cx = m.left + toMap(x) / SIZE * m.width; const cy = m.top + toMap(z) / SIZE * m.height; const w = t(s).length * px * 0.3; taken.push({ left: cx - w, right: cx + w, top: cy - 9, bottom: cy + 9 }); }
+    for (const pin of this.givers.children) {
+      let best = ''; let least = Infinity;
+      for (const side of ['', 'west', 'north', 'south', 'north west', 'south west']) {
+        pin.className = `pin giver ${side}`;
+        const a = rect(pin);
+        const over = taken.reduce((n, b) => n + Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left) + 4) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + 4), 0);
+        if (over < least) { least = over; best = side; }
+      }
+      pin.className = `pin giver ${best}`;
+      taken.push(rect(pin));
+    }
   }
 
   screen(s: 'garage' | 'drive' | 'pause' | 'map' | 'busted' | 'result') {

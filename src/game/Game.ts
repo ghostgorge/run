@@ -37,7 +37,7 @@ import { warmFigures } from '../foot/figure';
 import { CIVIL, PLAYER, POLICE } from '../foot/outfits';
 import { waterAt } from '../foot/water';
 import { Environment } from '../world/environment';
-import { districtAt, riverMask, riverX, SPAWNS, WATER_Y } from '../world/layout';
+import { districtAt, dockPoint, DOCKS, riverMask, riverX, SPAWNS, WATER_Y } from '../world/layout';
 import { tide } from '../vehicle/Hull';
 import { lanePose } from '../world/lanes';
 import { PARK_LAKE } from '../world/textures';
@@ -47,6 +47,9 @@ import { Fleet } from './Fleet';
 import { colorName } from './names';
 import { ParkedCars } from './ParkedCars';
 import { BAY_L, BAY_W, bayIcon, pickBays, RepairBays } from './RepairBays';
+import { Jobs } from './Jobs';
+import { SprayBooth } from './SprayBooth';
+import { pin } from '../ui/pins';
 import { Wrecks } from './Wrecks';
 import { Racing } from './Racing';
 import { Harbor } from './Harbor';
@@ -100,6 +103,8 @@ export class Game {
   rain!: Rain;
   readonly wrecks = new Wrecks(this);
   bays!: RepairBays;
+  readonly booth = new SprayBooth(this);
+  jobs!: Jobs;
   readonly fleet = new Fleet(this.glows);
   readonly blocks = new BlockView();
   /** 开局星级 */
@@ -167,12 +172,14 @@ export class Game {
       reset: () => { this.resume(); this.recover(); },
       closeMap: () => this.resume(),
       teleport: (i) => {
-        if (this.pursuit.wanted.stars || this.racing.race) return;
+        if (this.pursuit.wanted.stars || this.racing.race || this.jobs.active) return;
         this.spawn = i;
         this.ui.showSpawn(i);
         this.resume();
         this.cut(() => { this.placeAt(this.spawns[i]); this.restock(); });
       },
+      track: (i) => { this.jobs.track(i); this.resume(); },
+      quitJob: () => { this.jobs.quit(); this.resume(); this.ui.toast(t('这一单不做了')); },
       settings: () => this.applySettings(),
       climate: () => this.resetClimate(),
       sound: (high) => this.audio.tick(high),
@@ -275,6 +282,8 @@ export class Game {
     this.police();
     this.street = new Street(this);
     this.scene.add(this.street.group);
+    this.jobs = new Jobs(this);
+    this.scene.add(this.jobs.group);
     this.pursuit.air.canopies = this.world.canopies;
     this.sky = new Sky(this);
     this.scene.add(this.sky.group, this.racing.group);
@@ -295,7 +304,7 @@ export class Game {
     this.ui.progress(0.95, t('编译画面'));
     await new Promise((r) => setTimeout(r, 0));
     const base = drawBaseMap(this.world);
-    { const g = base.getContext('2d')!; for (const b of this.bays.bays) bayIcon(g, toMap(b.x), toMap(b.z), 13); }
+    { const g = base.getContext('2d')!; for (const b of this.bays.bays) bayIcon(g, toMap(b.x), toMap(b.z), 13); for (const q of this.world.shops) pin(g, 'spray', toMap(q.x), toMap(q.z), 14); for (const d of DOCKS) { const q = dockPoint(d, 0, 26); pin(g, 'boat', toMap(q.x), toMap(q.z), 14); } }
     dashInfo.map = base;
     this.base = base;
     this.dress();
@@ -389,6 +398,8 @@ export class Game {
   /** 一局结束：被捕或被击倒 */
   fail(caught: boolean) {
     if (this.mode === 'busted' || this.mode === 'result') return;
+    this.booth.shut();
+    this.jobs.busted();
     this.racing.busted();
     this.mode = 'busted';
     this.bustedTime = 0;
@@ -415,6 +426,8 @@ export class Game {
   }
   /** 回到选车时选的那辆，清掉路上丢下的车 */
   private fresh() {
+    this.booth.shut();
+    this.jobs.reset();
     this.street.reset();
     this.rides.clear();
     this.harbor.clear();
@@ -463,9 +476,11 @@ export class Game {
   private intel(): Intel | null {
     const w = this.pursuit.wanted;
     const race = this.racing.intel();
-    if (!w.stars && !race) return null;
+    const jobs = this.jobs.intel();
+    if (!w.stars && !race && !jobs) return null;
     return {
       ...race,
+      jobs, free: !w.stars && !race && !this.jobs.active,
       units: this.pursuit.fleet.filter((u) => u.active).map((u) => ({ x: u.car.pos.x, z: u.car.pos.z, yaw: Math.atan2(u.car.fwd.x, u.car.fwd.z), alert: w.state === 'chase' })),
       blocks: this.pursuit.blocks.filter((b) => b.warned || b.age > 1.5).map((b) => ({ x: b.center.x, z: b.center.z, yaw: b.plan.center.yaw, half: (b.plan.to - b.plan.from) / 2, spikes: b.plan.kind === 'spikes' })),
       search: w.state === 'search' ? { x: w.last.x, z: w.last.z, r: w.radius } : null,
@@ -512,6 +527,7 @@ export class Game {
       } else if (this.mode === 'pause' && a === 'confirm') this.resume();
       else if (this.mode === 'drive') {
         if (this.racing.race && (a === 'live' || a === 'door')) this.ui.toast(a === 'live' ? t('比赛中没有新闻直播') : t('比赛中不能下车')); else if (a === 'live') this.sky.toggle(); else if (a === 'door') { if (!this.busy && this.sinking === 0) this.street.door(); } else if (this.street.on) { if (a !== 'lights') this.street.action(a); } else if (a === 'view') this.ui.toast(t('视角：{0}', t(this.rig.cycle())));
+        else if (a === 'shove' || a === 'confirm') { if (this.booth.open) this.booth.pay(); else this.jobs.press(); }
         else if (a === 'reset') this.recover();
         else if (a === 'horn') { if (this.ride.view.model.beacon) { this.ride.siren = !this.ride.siren; this.ui.toast(this.ride.siren ? t('警笛开') : t('警笛关'), 900); } } else if (a === 'lights') { this.view.lights = !this.view.lit; this.audio.tick(); if (COND.dark > 0.5) this.ui.toast(this.view.lights ? t('车灯开') : t('关了车灯，警察更难发现你'), 1500); }
       }
@@ -565,6 +581,14 @@ export class Game {
     this.car.prevPos.copy(this.car.pos);
     this.car.prevRot.copy(this.car.rot);
   }
+  /** 换回选车时选的那辆，停在原地 */
+  own() {
+    const { pos, fwd } = this.car;
+    const at = { x: pos.x, y: pos.y, z: pos.z, yaw: Math.atan2(fwd.x, fwd.z) };
+    this.ashore();
+    this.car.place(at.x, at.y + 0.04, at.z, at.yaw);
+    this.settled();
+  }
   /** 开着船却要回到路上：船留在水里，换回自己的车 */
   private ashore() {
     this.rides.leave(this.ride);
@@ -610,6 +634,7 @@ export class Game {
   /** 上发车格：匹配完、再来一次、重新开始都走这里 */
   toGrid() {
     this.cut(() => {
+      this.jobs.forget();
       this.pursuit.reset();
       this.street.reset();
       this.rides.clear();
@@ -642,7 +667,7 @@ export class Game {
   private toGarage() {
     this.wantLock = false;
     this.input.unlock();
-    this.cut(() => { this.racing.stop(); this.mode = 'garage'; this.orbit = this.orbitTilt = 0; this.ui.setMode(this.racing.on); this.ui.screen('garage'); this.pursuit.reset(); this.sky.reset(); this.ui.hush(); this.fresh(); this.restock(); });
+    this.cut(() => { this.jobs.forget(); this.racing.stop(); this.mode = 'garage'; this.orbit = this.orbitTilt = 0; this.ui.setMode(this.racing.on); this.ui.screen('garage'); this.pursuit.reset(); this.sky.reset(); this.ui.hush(); this.fresh(); this.restock(); });
   }
   blendFrom(seconds: number) {
     const c = this.rig.camera;
@@ -655,7 +680,7 @@ export class Game {
   private blendTime = 1;
 
   // ───────── 暂停 / 地图 / 复位 ─────────
-  pause() { this.mode = 'pause'; this.voice.silence(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
+  pause() { this.ui.working(this.jobs.active); this.mode = 'pause'; this.voice.silence(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
   openMap() {
     this.mode = 'map';
     this.wantLock = false;
@@ -663,7 +688,7 @@ export class Game {
     this.input.held.clear();
     this.ui.screen('map');
     const { pos, fwd } = this.me;
-    this.ui.openMap({ x: pos.x, z: pos.z, yaw: Math.atan2(fwd.x, fwd.z) }, this.intel());
+    this.ui.openMap({ x: pos.x, z: pos.z, yaw: Math.atan2(fwd.x, fwd.z) }, this.intel(), this.jobs.active ? [] : this.jobs.board);
   }
   resume() {
     if (this.mode !== 'pause' && this.mode !== 'map') return;
@@ -793,7 +818,7 @@ export class Game {
       if (n >= 6) this.acc = 0;
     }
     const alpha = clamp(this.acc / STEP_DT, 0, 1);
-    this.view.first = driving && !this.street.on && this.rig.inside && !this.sky.full;
+    this.view.first = driving && !this.street.on && this.rig.inside && !this.sky.full && !this.booth.open;
     this.view.update(alpha, live ? dt : 0);
     this.input.scene = !driving ? 'menu' : this.street.on ? 'foot' : 'car';
     // 停在选车画面时，趁空把内饰造好
@@ -895,6 +920,7 @@ export class Game {
     fleet.end();
     if (this.mode !== 'garage' && this.mode !== 'loading') this.street.draw(live ? dt : 0, alpha, live);
     if (live && this.mode !== 'garage') this.wrecks.update(dt);
+    this.jobs.frame(this.time, this.mode !== 'garage' && this.mode !== 'loading');
     this.bays.light();
     glows.end();
     this.lights.end(live ? dt : 0);
@@ -910,6 +936,7 @@ export class Game {
   private controls(): DriveInput {
     if (this.street.on) return PARKED;
     if (this.sinking > 0) return IDLE;
+    if (this.booth.brake) return this.booth.brake;
     if (this.override) return this.override;
     const i = this.input;
     return { throttle: i.throttle, brake: i.brake, steer: i.steer, handbrake: i.handbrake };
@@ -972,7 +999,7 @@ export class Game {
         this.broken = now;
       }
     }
-    if (driving) this.fixing();
+    if (driving) { this.fixing(); this.booth.step(); this.jobs.step(); }
     this.hazards();
   }
   private broken = 0;
@@ -981,22 +1008,18 @@ export class Game {
     const { car, bays, pursuit, street, ui } = this;
     if (street.on || car.hull) { if (bays.progress) { bays.progress = 0; ui.fixing(0); } return; }
     const { damage } = car;
-    const worth = !damage.dead && damage.fire <= 0 && (damage.hp < 99 || damage.dents.any || car.flats > 0 || pursuit.wanted.stars > 0);
+    const worth = !damage.dead && damage.fire <= 0 && (damage.hp < 99 || damage.dents.any || car.flats > 0);
     const r = bays.step(car, STEP_DT, pursuit.wanted.stars > 0 && pursuit.watched, worth);
     if (r === 'seen') { if (this.time > this.nagged) { this.nagged = this.time + 5; ui.toast(t('警察正盯着你，先甩开再来修车'), 2400); } }
     if (r === 'done') {
-      const { ride } = this;
       car.repair();
       this.broken = 0;
       this.audio.fixed();
-      const list = ride.car.spec.colors.filter((c) => c !== ride.color);
-      if (list.length && !ride.view.model.beacon) { ride.color = list[Math.floor(Math.random() * list.length)]; ride.view.model.setColor(ride.color); }
-      const known = pursuit.wanted.stars > 0 && !pursuit.repainted(car);
-      ui.banner(t('修好了'), pursuit.wanted.stars && !known && !ride.view.model.beacon ? t('车身换了颜色，警察一时认不出来') : t('车况恢复如新'));
+      ui.banner(t('修好了'), pursuit.wanted.stars ? t('车况恢复如新。想让警察认不出来，得去喷漆店') : t('车况恢复如新'));
     }
     ui.fixing(r === 'fixing' ? bays.progress : 0);
     // 头一回撞得不轻，告诉玩家去哪儿修
-    if (!this.told && damage.hp < 55 && damage.fire <= 0 && !damage.dead) { this.told = true; ui.toast(t('车况不好了，开到地图上有扳手的地方能修，还会换个颜色'), 4200); }
+    if (!this.told && damage.hp < 55 && damage.fire <= 0 && !damage.dead) { this.told = true; ui.toast(t('车况不好了，开到地图上有扳手的地方能修'), 4200); }
   }
   private nagged = 0;
   private told = false;
@@ -1045,6 +1068,7 @@ export class Game {
     const look = this.input.takeLook(dt);
     this.rig.look(look.x, look.y);
     this.rig.update(dt, this.car, this.view.model, this.view.pos, this.view.rot, this.input.lookBack);
+    if (this.booth.open) { this.outside(); this.booth.camera(this.time); }
     this.blendCamera(dt);
   }
   /** 镜头切换时的过渡 */
@@ -1184,6 +1208,7 @@ export class Game {
     ui.arrest(this.pursuit.arrest);
     ui.condition(walk ? [false, false, false, false] : car.wheels.map((q) => q.flat), walk ? 100 : car.damage.hp, !walk && car.damage.fire > 0, !walk && !!car.hull);
     this.racing.hud(dt);
+    this.jobs.hud(dt);
     this.whereTimer -= dt;
     if (this.whereTimer <= 0) {
       this.whereTimer = 0.3;

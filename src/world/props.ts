@@ -154,15 +154,18 @@ export function buildProps(
     broad: [0x9fb060, 0xb4b85a, 0xe8c060, 0xffb850, 0xf08a40, 0xd8683a, 0xc8b058, 0xa8b468], pine: [0xffffff, 0xdce8d8, 0xf0ecd0], poplar: [0xffe070, 0xf8c850, 0xc8c868, 0xffb84c], bush: [0xf0e4a8, 0xe8c888, 0xd8dca8, 0xe0a878],
   };
   const plant = (type: TreeType, x: number, z: number, y: number, s: number, solid = true) => {
-    treeList.push({ type, x, y: y - 0.12, z, s, yaw: r() * 6.28, c: new Color(pick(r, TINTS[type])).multiplyScalar(range(r, 0.85, 1.12) * (type === 'broad' || type === 'poplar' ? 1.42 : 1)) });
+    const tree = { type, x, y: y - 0.12, z, s, yaw: r() * 6.28, c: new Color(pick(r, TINTS[type])).multiplyScalar(range(r, 0.85, 1.12) * (type === 'broad' || type === 'poplar' ? 1.42 : 1)) };
+    if (feet.gate(x, z, 1.4)) return;
+    treeList.push(tree);
     if (solid && type !== 'bush') trees.push({ x, y: y + 2, z, r: 0.28 * s, hh: 2.6 });
   };
-  const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => { const p: Prop = { type, x, y, z, yaw }; props.push(p); return p; };
+  const prop = (type: PropType, x: number, y: number, z: number, yaw: number) => { const p: Prop = { type, x, y, z, yaw }; if (!feet.gate(x, z, 0.7)) props.push(p); return p; };
   const lamps: Lamp[] = [];
   const lampOf = new Map<Prop, number>();
 
   // ───────── 沿街：路灯、行道树、街具、停车 ─────────
   const parked: ParkedSpot[] = [];
+  let slots = 0;
   for (const road of net.roads) {
     const { spec, kind } = road;
     const half = spec.width / 2;
@@ -177,6 +180,7 @@ export function buildProps(
         };
         const bridgeAt = (s: number) => net.sampleAt(road, s).bridge;
         along(30, 5 + (side > 0 ? 0 : 15), (x, y, z, face) => {
+          if (feet.gate(x, z, 0.7)) return;
           lampOf.set(prop('lamp', x, y, z, face), lamps.length);
           lamps.push({ x: x + Math.sin(face) * 1.95, y, z: z + Math.cos(face) * 1.95, h: 7.7, color: kind === 'avenue' ? LAMP_TINT.city : LAMP_TINT.old, r: 24, glow: 1 });
         }, half + 0.5);
@@ -192,11 +196,13 @@ export function buildProps(
         // 靠边停放的车辆
         if (kind !== 'avenue') {
           for (let s = road.trimA + 14; s < road.length - road.trimB - 14; s += range(r, 8, 34)) {
-            if (parked.length > 90 || r() < 0.55 || bridgeAt(s)) continue;
+            if (slots > 90 || r() < 0.55 || bridgeAt(s)) continue;
+            slots++;
             const p = net.sampleAt(road, s);
             const q = rightOf(p.tx, p.tz);
             const o = (half - 0.75) * side;
-            parked.push({ x: p.x + q.x * o, y: p.y, z: p.z + q.z * o, yaw: Math.atan2(p.tx * side, p.tz * side) });
+            const x = p.x + q.x * o; const z = p.z + q.z * o;
+            if (!feet.gate(x, z, 3.4)) parked.push({ x, y: p.y, z, yaw: Math.atan2(p.tx * side, p.tz * side) });
           }
         }
       }

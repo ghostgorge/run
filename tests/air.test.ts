@@ -85,11 +85,11 @@ describe('警用直升机', () => {
       return hid / 8;
     };
     expect(look(open)).toBe(0);
-    // 树林里最密的一处
+    // 树冠盖得最严的一处
     const near = canopyIndex(city.crowns);
     let best = city.crowns[0];
     let top = 0;
-    for (const t of city.crowns) { const k = near(t.x, t.z).filter((q) => Math.hypot(q.x - t.x, q.z - t.z) < 9).length; if (k > top) { top = k; best = t; } }
+    for (const t of city.crowns) { const k = near(t.x, t.z).reduce((n, q) => n + (Math.hypot(q.x - t.x, q.z - t.z) < 7 ? q.r * q.r : 0), 0); if (k > top) { top = k; best = t; } }
     const wood = suspect(best.x + 0.8, best.z);
     wood.pos.y = city.physics.groundY(best.x + 0.8, best.y, best.z) ?? wood.pos.y;
     expect(look({ ...wood, onFoot: true } as Suspect)).toBeGreaterThan(0.55);

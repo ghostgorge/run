@@ -34,6 +34,6 @@ test('带中文的模板字符串都换成了 t()', () => {
 });
 test('画在街景里的字没有汉字', () => {
   const bad = files.flatMap((f) => code(f).split('\n').filter((l) => /(fillText|strokeText)\(/.test(l) && CJK.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`));
-  const tables = ['world/textures.ts', 'vehicle/decals.ts', 'air/model.ts', 'police/BlockView.ts', 'game/RepairBays.ts', 'vehicle/cockpit.ts', 'foot/outfits.ts', 'foot/figure.ts'].filter((f) => CJK.test(code(f)));
+  const tables = ['world/textures.ts', 'vehicle/decals.ts', 'air/model.ts', 'police/BlockView.ts', 'game/RepairBays.ts', 'world/signs.ts', 'vehicle/cockpit.ts', 'foot/outfits.ts', 'foot/figure.ts'].filter((f) => CJK.test(code(f)));
   expect([...bad, ...tables]).toEqual([]);
 });

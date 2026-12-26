@@ -20,12 +20,14 @@ export interface RaceSave {
   name: string;
   /** 上次选的车 */
   car: string;
+  /** 每位委托人做成了几单 */
+  jobs: Record<string, number>;
 }
 /** 新玩家的启动资金：够买第一个零件 */
 export const START_CASH = 2000;
 const KEY = 'run.race.v1';
 export const START_RATING = 1000;
-export const save: RaceSave = { rating: START_RATING, raced: 0, won: 0, beaten: [], best: {}, police: true, track: 'midtown', cash: START_CASH, kits: {}, name: '', car: 'sport' };
+export const save: RaceSave = { rating: START_RATING, raced: 0, won: 0, beaten: [], best: {}, police: true, track: 'midtown', cash: START_CASH, kits: {}, name: '', car: 'sport', jobs: {} };
 try {
   const raw = localStorage.getItem(KEY);
   if (raw) {
@@ -37,6 +39,7 @@ try {
     if (typeof s.track === 'string') save.track = s.track;
     if (Number.isFinite(s.cash)) save.cash = Math.max(0, Math.round(s.cash!));
     if (typeof s.name === 'string') save.name = s.name.slice(0, 12);
+    if (s.jobs && typeof s.jobs === 'object') for (const [k, n] of Object.entries(s.jobs)) if (Number.isInteger(n) && n > 0) save.jobs[k] = Math.min(n, 9999);
     if (VEHICLES.some((v) => v.id === s.car)) save.car = s.car!;
     if (s.kits && typeof s.kits === 'object') for (const v of VEHICLES) {
       const k = s.kits[v.id];

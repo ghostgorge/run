@@ -11,7 +11,7 @@ const KEYS: Record<string, Action> = {
 /** 标准手柄布局，各场景不同 */
 const PAD: Record<InputScene, [number, Action][]> = {
   menu: [[3, 'view'], [8, 'map'], [9, 'pause'], [0, 'confirm'], [14, 'left'], [15, 'right'], [12, 'up'], [13, 'down']],
-  car: [[3, 'door'], [1, 'view'], [2, 'reset'], [8, 'map'], [9, 'pause'], [11, 'lights'], [10, 'horn'], [13, 'live']],
+  car: [[3, 'door'], [1, 'view'], [2, 'reset'], [8, 'map'], [9, 'pause'], [11, 'lights'], [10, 'horn'], [12, 'shove'], [13, 'live']],
   foot: [[3, 'door'], [0, 'jump'], [1, 'crouch'], [2, 'reset'], [4, 'cover'], [5, 'nextGun'], [11, 'view'], [8, 'map'], [9, 'pause'], [15, 'nextGun'], [14, 'prevGun'], [12, 'shove'], [13, 'live']],
 };
 

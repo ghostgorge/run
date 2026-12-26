@@ -591,6 +591,23 @@ export class GameAudio {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 7; i++) this.tone(170, 120, j * 0.34 + i * 0.03, 0.028, 0.22, 0, 'square');
     this.tone(1320, 1310, 0.78, 0.3, 0.08);
   }
+  /** 收到钱：两声清脆的铃 */
+  cash() {
+    if (!this.ctx) return;
+    this.burst(5200, 0.8, 0.16, 0.09);
+    for (const [f, d] of [[1568, 0.05], [2093, 0.16], [2637, 0.27]]) this.tone(f, f, d, 0.42, 0.09, 0, 'triangle');
+  }
+  /** 银行、珠宝店的警铃，响几秒 */
+  alarm() {
+    if (!this.ctx) return;
+    for (let i = 0; i < 26; i++) this.tone(1180, 1160, i * 0.17, 0.1, 0.07, 0.3, 'square');
+  }
+  /** 箱子吊上船 */
+  crate() {
+    if (!this.ctx) return;
+    this.burst(420, 0.7, 0.5, 0.16, 'lowpass');
+    this.tone(880, 1180, 0.1, 0.16, 0.08);
+  }
   splash() {
     if (!this.ctx) return;
     this.burst(700, 0.4, 0.9, 1.1, 'lowpass');

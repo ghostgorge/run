@@ -62,6 +62,9 @@ export class ParkedCars {
     this.cars.splice(this.cars.indexOf(c), 1);
     this.gone.push(c);
   }
+  /** 委托借走这个车位；returned 之后，等玩家走远了再补上 */
+  borrow(c: Parked) { this.physics.world.removeRigidBody(c.body); this.cars.splice(this.cars.indexOf(c), 1); }
+  returned(c: Parked) { this.gone.push(c); }
   draw(fleet: Fleet) { for (const c of this.cars) fleet.add(c); }
 
   private home(c: Parked) {

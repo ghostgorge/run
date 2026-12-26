@@ -255,6 +255,66 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .wanted .eye.hot span { background: var(--red); }
 .hud.dim .gun, .hud.dim .cross, .hud.dim .prompt, .hud.dim .eye, .hud.dim .wedge { display: none; }
 
+/* 喷漆店 */
+.paint { position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 16px 22px 15px; }
+.paint header { display: flex; align-items: baseline; justify-content: space-between; gap: 40px; }
+.paint h2 { font: 400 34px/1 var(--title); margin: 0; }
+.paint header span { color: var(--dim); font-size: 15px; }
+.paint header b { margin-left: 9px; color: var(--amber); font: 600 25px/1 var(--num); font-variant-numeric: tabular-nums; }
+.paint header b.short { color: #ff6f61; }
+.paint .cans { display: flex; align-items: flex-end; gap: 6px; height: 84px; margin: 8px 0 14px; }
+.paint .cans i { position: relative; width: 38px; height: 52px; background: linear-gradient(90deg, rgba(0,0,0,.28), rgba(255,255,255,.22) 32%, rgba(0,0,0,0) 55%, rgba(0,0,0,.34)), var(--c); border-radius: 3px 3px 2px 2px; transition: height .16s cubic-bezier(.2,1.2,.4,1); }
+.paint .cans i::before { content: ''; position: absolute; left: 11px; right: 11px; top: -8px; height: 6px; background: #d5d9da; border-radius: 2px 2px 0 0; }
+.paint .cans i[aria-checked=true] { height: 74px; outline: 3px solid #fff; outline-offset: 2px; }
+.paint .cans i.was::after { content: ''; position: absolute; left: 14px; bottom: -9px; width: 10px; height: 4px; background: #fff; }
+.paint footer { display: flex; gap: 26px; align-items: center; font-size: 16px; white-space: nowrap; }
+.paint footer span { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.paint footer .pay { color: #fff; font-weight: 600; }
+.paint footer .pay kbd { background: var(--amber); }
+.painting :is(.dash, .radio, .keys) { opacity: 0; }
+
+/* 委托：谈条件、进行中 */
+.offer { position: absolute; left: 50%; bottom: max(9vh, 100px); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0 22px 14px; min-width: min(470px, 80vw); max-width: 560px; }
+.offer header { display: flex; align-items: center; gap: 12px; margin: 0 -22px; background: var(--amber); color: var(--ink); padding: 5px 14px 5px 22px; font-size: 15px; }
+.offer header b { font-weight: 700; font-size: 17px; }
+.offer header em { margin-left: auto; font: 700 27px/1.1 var(--num); font-variant-numeric: tabular-nums; }
+.offer h2 { font: 400 40px/1.1 var(--title); margin: 13px 0 5px; }
+.offer p { margin: 0 0 12px; font-size: 17px; line-height: 1.6; max-width: 30em; }
+.offer footer { display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 600; }
+.offer footer kbd { font-size: 17px; padding: 7px 9px; min-width: 31px; background: var(--amber); }
+.offer:not(:has(header)) { min-width: 0; padding: 8px 18px 8px 9px; }
+.job { position: absolute; left: 28px; bottom: 240px; width: 248px; background: var(--ink); color: #fff; padding: 0 12px 10px; }
+.job header { display: flex; align-items: baseline; gap: 8px; margin: 0 -12px 8px; padding: 3px 12px 4px; background: var(--amber); color: var(--ink); font-size: 14px; white-space: nowrap; }
+.job header b { font-weight: 700; }
+.job header span { overflow: hidden; text-overflow: ellipsis; }
+.job header time { margin-left: auto; font: 700 22px/1.1 var(--num); font-variant-numeric: tabular-nums; }
+.job header time.hurry { color: var(--red-deep); animation: blink 1s steps(1) infinite; }
+.job p { margin: 0; font-size: 17.5px; line-height: 1.4; font-weight: 600; }
+.job strong { display: block; margin: 7px 0 0; background: var(--red); padding: 2px 8px 3px; font-size: 14px; font-weight: 500; }
+.job footer { display: flex; justify-content: space-between; margin-top: 4px; color: var(--dim); font-size: 15px; font-variant-numeric: tabular-nums; }
+.job .count-of { color: var(--amber); font: 600 19px/1.2 var(--num); }
+.job .load { display: grid; grid-template-columns: auto 1fr; gap: 9px; align-items: center; margin-top: 5px; font-size: 13.5px; color: var(--dim); }
+.job .load div { height: 7px; background: #3a4348; }
+.job .load i { display: block; height: 100%; background: var(--paper); transform-origin: left; transition: transform .2s; }
+.job .load i.low { background: var(--red); }
+.hud.onair .job { bottom: 274px; }
+.hud.dim :is(.job, .offer, .paint) { display: none; }
+.painting .offer { display: none; }
+.bigmap .pin.giver { display: flex; align-items: center; gap: 0; padding: 0; background: var(--ink); transform: translate(-13px, -50%); border-radius: 13px; text-align: left; }
+.bigmap .pin.giver.west { flex-direction: row-reverse; transform: translate(calc(13px - 100%), -50%); text-align: right; }
+.bigmap .pin.giver.north { align-items: flex-end; transform: translate(-13px, calc(13px - 100%)); }
+.bigmap .pin.giver.south { align-items: flex-start; transform: translate(-13px, -13px); }
+.bigmap .pin.giver.north.west { transform: translate(calc(13px - 100%), calc(13px - 100%)); }
+.bigmap .pin.giver.south.west { transform: translate(calc(13px - 100%), -13px); }
+.bigmap .pin.giver.west span { padding: 2px 8px 3px 12px; }
+.bigmap .pin.giver b { width: 26px; height: 26px; border-radius: 50%; background: var(--amber); color: var(--ink); font: 700 18px/26px var(--num); text-align: center; }
+.bigmap .pin.giver span { padding: 2px 12px 3px 8px; font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.bigmap .pin.giver small { display: block; font-size: 12px; font-weight: 400; color: var(--dim); }
+.bigmap .pin.giver:hover { background: var(--paper); color: var(--ink); }
+.bigmap .pin.giver:hover small { color: #4b5559; }
+.locked .bigmap .pin.giver { display: none; }
+@media (max-height: 760px) { .job { bottom: 232px; } .hud.airing .job { bottom: auto; top: 28px; left: 392px; } }
+
 /* 新闻直播 */
 .live { position: absolute; left: 28px; top: 28px; width: var(--w); --w: 344px; --h: 194px; }
 .live header { display: flex; align-items: center; height: 32px; background: var(--ink); color: #fff; padding-left: 11px; gap: 9px; }

@@ -5,6 +5,7 @@ import { type Canopy, canopyIndex } from '../air/AirUnit';
 import { Batcher, type BoxCollider, type CylCollider } from '../core/geo';
 import { buildBuildings } from './buildings';
 import { buildDocks } from './docks';
+import { buildShops, findShops, type Shop } from './sprayShops';
 import { makeFields } from './fields';
 import { foliageMaterial, Grass, wind } from './foliage';
 import { ROAD_SPECS, type RoadKind, WORLD_HALF } from './layout';
@@ -31,6 +32,8 @@ export class World {
   colliders!: WorldColliders;
   props: Prop[] = [];
   get field() { return this.propsOut.field; }
+  /** 喷漆店 */
+  shops: Shop[] = [];
   /** 河上来回走的渔船 */
   get barges() { return this.propsOut.boats.map((b) => b.mesh); }
   parked: ParkedSpot[] = [];
@@ -70,6 +73,8 @@ export class World {
     const b = buildBuildings(this.net, this.terrain, batch, small);
     this.feet = b.feet;
     const docks = buildDocks(this.terrain, batch, b.feet);
+    this.shops = findShops(this.net, b.feet);
+    const spray = buildShops(this.shops, batch, small);
     progress(0.64, '种下树木');
     await pause();
     const p = buildProps(this.net, this.terrain, b.feet, fields, batch, mats);
@@ -78,7 +83,7 @@ export class World {
     this.parked = p.parked;
     this.bushes = p.bushes;
     this.canopies = canopyIndex(p.crowns);
-    this.night = new NightMap((x, z) => this.terrain.height(x, z), [...p.lamps, ...b.lamps, ...docks.lamps]);
+    this.night = new NightMap((x, z) => this.terrain.height(x, z), [...p.lamps, ...b.lamps, ...docks.lamps, ...spray.lamps]);
     this.lampOf = p.lampOf;
     this.group.add(this.night.mesh);
     progress(0.76, '整理场景');
@@ -93,7 +98,7 @@ export class World {
     const dress = small.build(mats, new Set(), close);
     for (const m of [...dress.children, ...close.children] as Mesh[]) this.dress.push({ mesh: m, cast: m.castShadow, only: m.parent === close, x: m.geometry.boundingSphere!.center.x, z: m.geometry.boundingSphere!.center.z, r: m.geometry.boundingSphere!.radius });
     this.group.add(dress);
-    this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes, ...docks.boxes], cyls: [...b.cyls, ...p.trees, ...docks.cyls] };
+    this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes, ...docks.boxes, ...spray.boxes], cyls: [...b.cyls, ...p.trees, ...docks.cyls] };
   }
 
   update(camera: Vector3, time: number, dt: number) {

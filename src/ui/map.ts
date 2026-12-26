@@ -5,7 +5,7 @@ import type { Road } from '../world/network';
 import { PARK, PARK_LAKE } from '../world/textures';
 import type { World } from '../world/World';
 
-const SIZE = 2048;
+export const SIZE = 2048;
 const K = SIZE / (WORLD_HALF * 2);
 export const toMap = (v: number) => (v + WORLD_HALF) * K;
 
@@ -15,7 +15,7 @@ const ROAD_STYLE: Record<RoadKind, { w: number; c: string }> = {
 };
 const ORDER: RoadKind[] = ['dirt', 'village', 'lane', 'mountain', 'country', 'street', 'avenue', 'ramp', 'highway'];
 
-const LABELS: [string, number, number, number][] = [
+export const LABELS: [string, number, number, number][] = [
   ['中央区', -460, -120, 30], ['北站工业区', -470, -370, 26], ['河东', 330, 270, 26], ['麦田', 560, 480, 28], ['银水河', 62, -560, 24],
 ];
 
@@ -109,13 +109,32 @@ export interface Intel {
   beat: number;
   /** 赛车：路线与对手 */
   route?: Route | null;
+  /** 委托：带路的线、搜索圈、目标、委托人 */
+  jobs?: { path: { x: ArrayLike<number>; z: ArrayLike<number> } | null; zone: { x: number; z: number; r: number } | null; goals: { x: number; z: number }[]; offers: { x: number; z: number; letter: string; on: boolean }[] } | null;
+  /** 没有警察也不在做事，可以在地图上传送 */
+  free?: boolean;
   rivals?: { x: number; z: number; place: number }[];
 }
 const RED = '#ff3b2e';
 const BLUE = '#3f8cff';
 
 /** 在已经平移、旋转、缩放到“米”的坐标系之外绘制：to 把世界坐标变成屏幕坐标 */
-function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: number) => [number, number], turn: number, scale: number, size: number) {
+function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: number) => [number, number], turn: number, scale: number, size: number, edge = (p: [number, number]) => p) {
+  if (i.jobs?.path) strokeRoute(g, { ...i.jobs.path, closed: false }, to, Math.max(size * 0.42, 4.5 * scale));
+  if (i.jobs?.zone) {
+    const [x, y] = to(i.jobs.zone.x, i.jobs.zone.z);
+    g.beginPath(); g.arc(x, y, i.jobs.zone.r * scale, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,178,30,.24)'; g.fill();
+    g.lineWidth = size * 0.3; g.strokeStyle = ROUTE; g.stroke();
+  }
+  for (const o of i.jobs?.offers ?? []) flag(g, ...to(o.x, o.z), size * (o.on ? 1.25 : 1.05), o.letter, ROUTE);
+  (i.jobs?.goals ?? []).forEach((q, k) => {
+    const [x, y] = k ? to(q.x, q.z) : edge(to(q.x, q.z));
+    g.beginPath(); g.arc(x, y, size * (k ? 0.6 : 0.95), 0, Math.PI * 2);
+    g.fillStyle = ROUTE; g.fill();
+    g.lineWidth = size * 0.34; g.strokeStyle = '#14181b'; g.stroke();
+    g.beginPath(); g.arc(x, y, size * (k ? 0.2 : 0.34), 0, Math.PI * 2); g.fillStyle = '#14181b'; g.fill();
+  });
   if (i.route) { strokeRoute(g, i.route, to, Math.max(size * 0.55, 7 * scale)); if (i.route.finish) flag(g, ...to(...i.route.finish), size, 'F'); }
   for (const r of i.rivals ?? []) {
     const [x, y] = to(r.x, r.z);
@@ -252,7 +271,12 @@ export class MiniMap {
       const turn = yaw + Math.PI;
       const c = Math.cos(turn) * this.zoom;
       const s = Math.sin(turn) * this.zoom;
-      drawIntel(g, intel, (px, pz) => [cx + (px - x) * c - (pz - z) * s, cy + (px - x) * s + (pz - z) * c], turn, this.zoom, 8);
+      drawIntel(g, intel, (px, pz) => [cx + (px - x) * c - (pz - z) * s, cy + (px - x) * s + (pz - z) * c], turn, this.zoom, 8, ([px, py]) => {
+        // 目标在小地图外面时，贴在边上指方向
+        const dx = px - cx; const dy = py - cy; const m = 12;
+        const k = Math.min(1, (this.w / 2 - m) / Math.max(1e-3, Math.abs(dx)), (dy < 0 ? cy - m : this.h - cy - m) / Math.max(1e-3, Math.abs(dy)));
+        return [cx + dx * k, cy + dy * k];
+      });
     }
     // 北
     const nx = -Math.sin(yaw + Math.PI) * -1;
@@ -275,7 +299,7 @@ export class MiniMap {
 /** 赛道在地图上的样子 */
 export interface Route { x: ArrayLike<number>; z: ArrayLike<number>; closed: boolean; length: number; /** 起点、终点的坐标 */ start?: [number, number]; finish?: [number, number] }
 const ROUTE = '#ffb21e';
-function strokeRoute(g: CanvasRenderingContext2D, r: Route, to: (x: number, z: number) => [number, number], w: number) {
+function strokeRoute(g: CanvasRenderingContext2D, r: Pick<Route, 'x' | 'z' | 'closed'>, to: (x: number, z: number) => [number, number], w: number) {
   g.lineJoin = 'round';
   g.lineCap = 'round';
   g.beginPath();
@@ -283,9 +307,9 @@ function strokeRoute(g: CanvasRenderingContext2D, r: Route, to: (x: number, z: n
   if (r.closed) g.closePath();
   for (const [c, k] of [['#14181b', 1.9], [ROUTE, 1]] as const) { g.lineWidth = w * k; g.strokeStyle = c; g.stroke(); }
 }
-function flag(g: CanvasRenderingContext2D, x: number, y: number, s: number, text: string) {
+function flag(g: CanvasRenderingContext2D, x: number, y: number, s: number, text: string, color = '#f5f4ef') {
   g.beginPath(); g.arc(x, y, s, 0, Math.PI * 2);
-  g.fillStyle = '#f5f4ef'; g.fill();
+  g.fillStyle = color; g.fill();
   g.lineWidth = s * 0.3; g.strokeStyle = '#14181b'; g.stroke();
   g.fillStyle = '#14181b';
   g.font = `700 ${s * 1.35}px "Barlow Condensed",Arial,sans-serif`;

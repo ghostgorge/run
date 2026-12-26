@@ -73,7 +73,7 @@ export function pickBays(parked: ParkedSpot[], net: RoadNetwork, physics: Physic
   return out;
 }
 
-/** 路边快修点：停进去片刻，修好车并换一身漆 */
+/** 路边快修点：停进去片刻就把车修好（换颜色要去喷漆店） */
 export class RepairBays {
   readonly group = new Group();
   /** 当前修理进度 0..1 */

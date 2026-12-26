@@ -164,8 +164,9 @@ export class Street {
       if (t.kind === 'left') {
         // 码头上的船是别人的
         const moored = g.harbor?.boats.includes(t.ride);
+        const free = moored && g.jobs?.owns(t.ride);
         ride = moored ? g.harbor.take(t.ride) : g.rides.take(t.ride);
-        if (moored) g.pursuit.crime('theft', player);
+        if (moored && !free) g.pursuit.crime('theft', player);
       }
       else if (t.kind === 'police') {
         const { u } = t;
@@ -293,7 +294,7 @@ export class Street {
     if (player.dead) return;
     if (a === 'jump') { if (!this.boarding) player.jump(this.input); } else if (a === 'crouch') player.crouch();
     else if (a === 'cover') { if (!player.hug(this.cam.yaw)) g.ui.toast(t('身边没有能躲的东西')); } else if (a === 'reset') player.reload();
-    else if (a === 'shove') player.shoveOff();
+    else if (a === 'shove') { if (g.pursuit.grabs || !g.jobs?.press()) player.shoveOff(); }
     else if (a === 'view') g.ui.toast(t('视角：{0}', t(this.cam.cycle())));
     else if (a === 'nextGun' || a === 'prevGun') this.gunUp(player.arsenal.next(a === 'nextGun' ? 1 : -1));
     else if (a === 'star1' || a === 'star2' || a === 'star3') this.gunUp(player.arsenal.select((['pistol', 'smg', 'shotgun'] as const)[Number(a[4]) - 1]));
@@ -588,6 +589,7 @@ export class Street {
       const list = POLICE[o.rank];
       people.draw(o.body, list[o.id % list.length], o.armed || o.dead ? WEAPONS[RANKS[o.rank].weapon].shape : null, o.pose(), alpha, dt, see(o.pos) && o.pos.distanceTo(g.rig.camera.position) < 150);
     }
+    if (g.jobs) for (const a of g.jobs.cast()) people.draw(a.walker, a.outfit, null, a.stance, alpha, dt, see(a.walker.pos));
     for (const c of this.crowd.list) people.draw(c.walker, c.outfit, null, this.crowd.pose(c), alpha, dt, see(c.walker.pos));
     people.end();
     for (const f of [...this.flashes]) {

@@ -5,6 +5,8 @@ export class Footprints {
   private cells = new Map<number, Foot[]>();
   private readonly size = 48;
   readonly all: Foot[] = [];
+  /** 车道口：不放树、路灯、停车 */
+  readonly gates: Foot[] = [];
 
   add(x: number, z: number, w: number, d: number, yaw: number) {
     const f: Foot = { x, z, hw: w / 2, hd: d / 2, c: Math.cos(yaw), s: Math.sin(yaw) };
@@ -32,6 +34,10 @@ export class Footprints {
       if (Math.abs(dx * f.c - dz * f.s) < f.hw + margin && Math.abs(dx * f.s + dz * f.c) < f.hd + margin) return true;
     }
     return false;
+  }
+  /** 在不在车道口上 */
+  gate(x: number, z: number, margin = 0) {
+    return this.gates.some((f) => { const dx = x - f.x; const dz = z - f.z; return Math.abs(dx * f.c - dz * f.s) < f.hw + margin && Math.abs(dx * f.s + dz * f.c) < f.hd + margin; });
   }
   private key(cx: number, cz: number) { return (cx + 512) * 1024 + cz + 512; }
   private each(x: number, z: number, r: number, fn: (k: number) => void) {
