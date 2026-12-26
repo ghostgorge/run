@@ -52,7 +52,8 @@ export class VehicleView {
         g.rotation.set(0, 0, 0);
         g.rotateY(w.steer);
         g.rotateX(w.spin + w.spinRate * lag);
-        g.scale.set(w.flat ? 1.22 : 1, w.flat ? 0.84 : 1, w.flat ? 0.84 : 1);
+        // 右侧的轮子左右镜像，辐条才朝外
+        g.scale.set((i % 2 ? -1 : 1) * (w.flat ? 1.22 : 1), w.flat ? 0.84 : 1, w.flat ? 0.84 : 1);
         const arm = m.arms[i];
         if (arm) arm.g.rotation.z = Math.asin(clamp((g.position.y - s.wheelR) / arm.len, -0.9, 0.9));
       });

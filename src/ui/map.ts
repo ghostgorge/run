@@ -123,7 +123,7 @@ function drawIntel(g: CanvasRenderingContext2D, i: Intel, to: (x: number, z: num
     g.fillStyle = ROUTE; g.fill();
     g.lineWidth = size * 0.26; g.strokeStyle = '#14181b'; g.stroke();
     g.fillStyle = '#14181b'; g.font = `700 ${size * 1.3}px "Barlow Condensed",Arial,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(r.place), x, y + size * 0.06);
+    g.fillText(r.place ? String(r.place) : '◆', x, y + size * 0.06);
   }
   if (i.search) {
     const [x, y] = to(i.search.x, i.search.z);

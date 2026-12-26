@@ -2,7 +2,7 @@
   "name": "run-desktop",
   "productName": "RUN",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "RUN 警匪追逐",
   "author": "ghostgorge",
   "repository": "github:ghostgorge/run",

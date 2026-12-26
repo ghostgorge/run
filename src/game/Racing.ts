@@ -7,12 +7,15 @@ import { Course } from '../race/Course';
 import { Race } from '../race/Race';
 import { RaceView } from '../race/RaceView';
 import { type Entry, Pilot } from '../race/Racer';
+import { type Ghost, keepMine, mine, Pace, Recorder } from '../race/ghost';
+import { GhostCar } from '../race/GhostCar';
 import { CREW, EIGHT, GRID_CARS, PAINTS } from '../race/rivals';
-import { keep, ratingChange, save, skillOf } from '../race/store';
+import { earn, escapeCash, keep, money, prize, ratingChange, save, skillOf } from '../race/store';
 import { trackOf } from '../race/tracks';
 import { yawOf } from '../traffic/Traffic';
 import type { Route } from '../ui/map';
-import { lapTime, nth } from '../ui/RaceUi';
+import { exact, lapTime, nth, type Opponent } from '../ui/RaceUi';
+import { specOf } from '../vehicle/specs';
 import { VARIANTS } from '../vehicle/variants';
 import type { DriveInput } from '../vehicle/VehiclePhysics';
 import type { ViewId } from '../camera/CameraRig';
@@ -55,6 +58,15 @@ export class Racing {
   private spark = 0;
   private lastView: ViewId | null = null;
   private readonly close = new Map<number, number>();
+  /** 影子赛：没有别的车，只和影子比 */
+  solo = false;
+  private opponent: Opponent = 'mine';
+  private ghost: GhostCar | null = null;
+  private pace: Pace | null = null;
+  private recorder: Recorder | null = null;
+  /** 这场比赛录下来的影子 */
+  taped: Ghost | null = null;
+  private delta = 0;
 
   constructor(private readonly g: Game) {}
 
@@ -71,11 +83,15 @@ export class Racing {
   /** 选车时停在哪：赛道的发车格上 */
   get home() { const c = this.course(this.track); return c.spot(c.start - Race.back(1), Math.min(2.4, Math.max(0, c.hi[c.locate(c.spot(c.start).x, c.spot(c.start).z, -1).i]))); }
   choose(id: string) { if (this.track === id) return false; this.track = id; return true; }
-  challenge(id: string | null) { this.foe = id; }
+  challenge(id: string | null) { this.foe = id; this.solo = false; }
+  /** 影子赛：选跟谁比 */
+  haunt(o: Opponent) { this.solo = true; this.foe = null; this.opponent = o; }
+  private get rival() { return this.opponent === 'mine' ? mine(this.track) : this.opponent; }
   get trackId() { return this.track; }
 
   // ───────── 匹配与发车 ─────────
   private lineup(): Entry[] {
+    if (this.solo) return [];
     const boss = EIGHT.find((b) => b.id === this.foe);
     if (boss) return [{ name: t(boss.name), variant: boss.car, color: boss.color, skill: boss.skill, rating: 1120 + (EIGHT.length - 1 - EIGHT.indexOf(boss)) * 105, boss: true }];
     const names = [...CREW];
@@ -90,6 +106,7 @@ export class Racing {
   match() {
     const { g } = this;
     if (this.matching || g.mode !== 'garage') return;
+    if (this.solo) { this.field = []; g.toGrid(); return; }
     this.matching = true;
     this.field = this.lineup();
     g.ui.race.matching(this.field, { name: t('你'), car: t(g.car.spec.name) }, this.track, () => { this.matching = false; g.toGrid(); });
@@ -103,7 +120,7 @@ export class Racing {
     if (!this.field.length) this.field = this.lineup();
     const course = this.course(this.track);
     course.prepare();
-    const slot = this.field.length === 1 ? 1 : 3;
+    const slot = this.field.length <= 1 ? 1 : 3;
     this.race = new Race(g.physics, course, g.car, this.field, slot, {
       count: (n) => { g.ui.race.countdown(n); g.audio.beep(!n); if (!n) g.rig.bump(0.25); },
       lap: (lap, time, best) => { g.audio.alert(true); g.ui.alert(lap === course.track.laps ? t('最后一圈') : t('第 {0} 圈', lap), best ? t('上一圈 {0}，最快', lapTime(time)) : t('上一圈 {0}', lapTime(time))); },
@@ -116,6 +133,16 @@ export class Racing {
     for (const r of this.race.runners) if (r.racer) g.traffic.clearAround(r.racer.car.pos.x, r.racer.car.pos.z, 12);
     this.view = new RaceView(course, (x, y, z) => g.physics.groundY(x, y + 2.5, z) ?? y);
     this.group.add(this.view.group);
+    this.recorder = new Recorder();
+    this.taped = null;
+    this.delta = 0;
+    const rival = this.solo ? this.rival : null;
+    if (rival && rival.track === course.track.id) {
+      this.ghost = new GhostCar(rival);
+      this.pace = new Pace(rival, course);
+      this.group.add(this.ghost.group);
+    }
+    if (this.solo) { g.traffic.target = 0; g.traffic.clear(); }
     this.tank = 0.6;
     this.burning = this.empty = this.tipped = false;
     this.done = this.slow = 0;
@@ -124,11 +151,11 @@ export class Racing {
     this.obstacles = [];
     this.close.clear();
     this.pilot = this.auto ? this.makePilot() : null;
-    g.pursuit.off = !save.police;
+    g.pursuit.off = this.solo || !save.police;
     // 比赛是和人比，警察只来搅局：星级封顶，车况再差也能跑完
     g.pursuit.wanted.cap = this.strong ? 4 : 3;
     for (const c of [g.car, ...this.cars]) c.damage.floor = 14;
-    g.ui.race.racing(true);
+    g.ui.race.racing(true, this.solo);
   }
   private makePilot() { const p = new Pilot(this.g.car, 0.94, true, 7, this.race!.course, this.g.car.spec, Math.random); p.driver.follow(p.driver.path); return p; }
   /** 离开比赛：拆掉一切 */
@@ -138,6 +165,8 @@ export class Racing {
     this.race = null;
     this.view?.dispose();
     this.view = null;
+    this.ghost?.dispose();
+    this.ghost = this.pace = this.recorder = null;
     this.pilot = null;
     this.burning = false;
     g.pursuit.off = false;
@@ -157,9 +186,9 @@ export class Racing {
   /** 玩家这一步的操作：倒数时踩住刹车，冲线后自动滑行 */
   control(input: DriveInput): DriveInput {
     const { g, race } = this;
-    if (!race) return input;
-    if (!race.going) return HOLD;
-    if (this.pilot) {
+    if (!race && !this.armed) { this.burning = false; return input; }
+    if (race && !race.going) return HOLD;
+    if (this.pilot && race) {
       const { me } = race;
       this.pilot.home = race.over;
       const boost = this.pilot.steer(true, -20, me.i, me.off, this.around, 0);
@@ -172,13 +201,16 @@ export class Racing {
     if (!want) this.empty = false;
     this.burning = want && !this.empty && this.tank > 0.02;
     const v = g.car.speed;
-    if (this.burning) { this.tank = Math.max(0, this.tank - STEP_DT / TANK); if (this.tank <= 0.02) this.empty = true; } else {
+    const kit = g.car.spec.nitro ?? 0;
+    if (this.burning) { this.tank = Math.max(0, this.tank - STEP_DT / (TANK * (1 + 0.22 * kit))); if (this.tank <= 0.02) this.empty = true; } else {
       const drift = Math.abs(g.car.sideslip) > 0.2 && v > 12 && g.car.grounded > 2;
-      this.tank = Math.min(1, this.tank + STEP_DT * (0.02 + 0.045 * clamp(v / 60, 0, 1) + (drift ? 0.16 : 0)));
+      this.tank = Math.min(1, this.tank + STEP_DT * (0.02 + 0.045 * clamp(v / 60, 0, 1) + (drift ? 0.16 : 0)) * (1 + 0.1 * kit));
     }
-    g.car.boost = this.burning ? KICK : this.draft() ? 1.07 : 1;
+    g.car.boost = this.burning ? KICK + 0.02 * kit : race && this.draft() ? 1.07 : 1;
     return input;
   }
+  /** 追逐时能不能喷氮气：开的是自己装了氮气的车 */
+  get armed() { const { g } = this; return !this.race && !g.street?.on && !!g.car?.spec.nitro; }
   /** 紧跟在别的车后面：风阻小一些 */
   private draft() {
     const { pos, fwd, speed } = this.g.car;
@@ -209,10 +241,11 @@ export class Racing {
       const near = Math.max(0, 1 - r.car.pos.distanceTo(g.car.pos) / 90);
       if (k > 3 && near > 0) { g.audio.crash(k * near * near); g.fx.sparks(_p.copy(r.car.pos).addScaledVector(r.car.up, 0.5).addScaledVector(r.car.impactDir, -0.9), r.car.vel, k); }
     });
+    if (race.going && !race.over) this.recorder?.step(race.time, g.car.pos, g.car.rot);
     if (!race.going || race.over) return;
     this.misses();
     // 跑出一段之后有人报警
-    if (save.police && !this.tipped && race.me.s > race.course.total * 0.24) {
+    if (save.police && !this.solo && !this.tipped && race.me.s > race.course.total * 0.24) {
       this.tipped = true;
       g.pursuit.tip(this.strong ? 3 : 2, g.car);
     }
@@ -255,6 +288,9 @@ export class Racing {
     const { g } = this;
     const race = this.race!;
     const { me, course } = race;
+    const kit = g.car.spec;
+    if (this.recorder) this.taped = this.recorder.finish({ track: course.track.id, car: kit.id, color: g.ride.color, name: save.name, time: me.time, rim: kit.rim, wing: kit.wing }, g.car.pos, g.car.rot);
+    this.recorder = null;
     g.mode = 'result';
     g.release();
     this.done = 0.001;
@@ -265,36 +301,75 @@ export class Racing {
     this.lastView = g.rig.view;
     g.rig.setView('cinema');
     g.audio.jingle();
-    g.ui.banner(place === 1 ? t('第一名') : t('第 {0} 名', nth(place)), lapTime(me.time));
+    const rival = this.ghost?.ghost;
+    if (this.solo) g.ui.banner(!rival ? t('跑完了') : me.time < rival.time ? t('赢了影子') : t('输给影子'), rival ? `${lapTime(me.time)}　${exact(me.time - rival.time)}` : lapTime(me.time));
+    else g.ui.banner(place === 1 ? t('第一名') : t('第 {0} 名', nth(place)), lapTime(me.time));
     this.settle(place, me.time, course.closed ? me.best : 0);
   }
   /** 记成绩、算积分；没跑完按最后一名 */
   private settle(place: number, time: number, lap: number) {
     const race = this.race!;
+    const notes: string[] = [];
+    if (this.solo) { this.alone(time, lap, notes); this.extra = notes.join(t('。')); keep(); return; }
     const others = race.order.filter((r) => !r.me).map((r) => ({ rating: r.entry!.rating, place: time ? r.place : 0 }));
     this.gain = ratingChange(save.rating, place, others);
     save.rating = Math.max(600, save.rating + this.gain);
     save.raced++;
-    const notes: string[] = [];
+    let first = false;
     if (time) {
-      const id = race.course.track.id;
-      const old = save.best[id];
-      if (!old || time < old.time) { save.best[id] = { time, lap: old?.lap ? Math.min(old.lap, lap || old.lap) : lap }; notes.push(t('新纪录')); } else if (lap && lap < (old.lap || Infinity)) old.lap = lap;
+      if (this.record(time, lap)) notes.push(t('新纪录'));
       const boss = EIGHT.find((b) => b.id === this.foe);
       if (place === 1) {
         save.won++;
-        if (boss && !save.beaten.includes(boss.id)) { save.beaten.push(boss.id); notes.push(t('你拿下了八人榜第 {0} 名，“{1}”车漆归你了', EIGHT.indexOf(boss) + 1, t(boss.paint))); }
+        if (boss && !save.beaten.includes(boss.id)) { save.beaten.push(boss.id); first = true; notes.push(t('你拿下了八人榜第 {0} 名，“{1}”车漆归你了', EIGHT.indexOf(boss) + 1, t(boss.paint))); }
       }
     }
+    const paid = time ? prize(place, race.runners.length, race.course.total / 1000, race.runners.length === 2, first) : 0;
+    if (paid) { earn(paid); notes.unshift(t('奖金 +{0}', money(paid))); }
     this.extra = notes.join(t('。'));
     keep();
   }
+  /** 刷新这条赛道的最好成绩，影子一起换；返回是不是新纪录 */
+  private record(time: number, lap: number) {
+    const id = this.race!.course.track.id;
+    const old = save.best[id];
+    if (this.taped) keepMine(this.taped);
+    if (!old || time < old.time) { save.best[id] = { time, lap: old?.lap ? Math.min(old.lap, lap || old.lap) : lap }; return true; }
+    if (lap && lap < (old.lap || Infinity)) old.lap = lap;
+    return false;
+  }
+  /** 影子赛的收尾：不算积分，破了自己的纪录才有大奖金 */
+  private alone(time: number, lap: number, notes: string[]) {
+    this.gain = null;
+    if (!time) return;
+    const km = this.race!.course.total / 1000;
+    const had = !!save.best[this.race!.course.track.id];
+    const best = this.record(time, lap);
+    const paid = Math.round((km * 30 + (best ? 220 + km * 70 : 0)) / 10) * 10;
+    earn(paid);
+    notes.push(t('奖金 +{0}', money(paid)));
+    if (best) notes.push(had ? t('新纪录，影子已更新') : t('已录下你的影子，再跑一次就能和它比'));
+  }
+  /** 追逐里甩掉警察 */
+  escaped(top: number, meters: number) {
+    if (this.race) return 0;
+    const n = escapeCash(top, meters);
+    earn(n);
+    return n;
+  }
+  private label(g: Ghost) { return this.opponent === 'mine' ? t('你的影子') : g.name || t('朋友的影子'); }
   /** 被捕：成绩作废 */
   busted() { if (this.race && !this.race.over) { this.race.over = true; this.settle(this.race.runners.length, 0, 0); this.g.ui.race.racing(false); } }
   private report() {
     const race = this.race!;
     const rows = race.results().map((r) => ({ place: r.place, name: r.me ? t('你') : r.name, me: r.me, car: t(r.entry ? VARIANTS[r.entry.variant].name : this.g.car.spec.name), time: r.time ? (r.done ? '' : '~') + lapTime(r.time) : '—' }));
     const { place } = race.me;
+    if (this.solo) {
+      const g = this.ghost?.ghost; const { time } = race.me;
+      const all = [{ name: t('你'), me: true, car: t(this.g.car.spec.name), at: time }, ...(g ? [{ name: this.label(g), me: false, car: t(specOf(g.car).name), at: g.time }] : [])].sort((a, b) => a.at - b.at);
+      this.g.ui.race.results(!g ? t('跑完了') : time < g.time ? t('赢了影子') : t('输给影子'), t(race.course.track.name), all.map((q, i) => ({ place: i + 1, name: q.name, me: q.me, car: q.car, time: lapTime(q.at) })), null, this.extra, this.taped);
+      return;
+    }
     this.g.ui.race.results(place === 1 ? t('第一名') : t('第 {0} 名', nth(place)), t(race.course.track.name), rows, this.gain, this.extra);
   }
 
@@ -302,7 +377,13 @@ export class Racing {
   update(dt: number, alpha: number) {
     const { race, g } = this;
     this.time += dt;
-    if (!race) return;
+    if (!race) {
+      if (this.burning && (!this.armed || g.mode !== 'drive')) { this.burning = false; g.car.boost = 1; }
+      g.rig.kick = this.burning ? 1 : 0;
+      if (this.burning) this.flames(dt);
+      return;
+    }
+    this.ghost?.update(Math.max(0, race.time - (1 - alpha) * STEP_DT), dt, g.view.pos, g.rig.camera.position);
     this.view?.update(this.time);
     for (const r of race.runners) if (r.racer) g.fleet.add(r.racer.pose(alpha));
     if (this.done > 0) {
@@ -327,7 +408,7 @@ export class Racing {
       g.lights.point(_q.x, _q.y, _q.z, 0.4 * k, 0.9 * k, 2.6 * k, 7);
     };
     if (this.burning && !g.rig.inside) { const s = g.car.spec; jet(g.view.pos, g.view.rot, s.width * (s.bike ? 0.3 : 1), s.length, s.clearance, 1); }
-    for (const r of race!.runners) if (r.racer && r.racer.burn > 0) { const s = r.racer.car.spec; jet(r.racer.item.pos, r.racer.item.rot, s.width, s.length, s.clearance, r.racer.flame); }
+    for (const r of race?.runners ?? []) if (r.racer && r.racer.burn > 0) { const s = r.racer.car.spec; jet(r.racer.item.pos, r.racer.item.rot, s.width, s.length, s.clearance, r.racer.flame); }
   }
 
   /** 成绩单已经出来了 */
@@ -335,12 +416,18 @@ export class Racing {
 
   hud(dt: number) {
     const { g, race } = this;
-    if (!race) return;
+    if (!race) { g.ui.race.boost(this.armed); if (this.armed) g.ui.race.tank(this.tank, this.burning); return; }
     const { me, course } = race;
     const v = Math.max(9, g.car.vel.length());
     const gap = (s: number) => { const d = (s - me.s) / v; return `${d >= 0 ? '▲' : '▼'} ${Math.abs(d) > 99 ? '99+' : Math.abs(d).toFixed(1)}`; };
     const { ui } = g;
-    ui.race.status(me.place, race.runners.length, course.closed ? t('圈 {0} / {1}', race.lapNow, course.track.laps) : t('剩 {0} 公里', (race.left / 1000).toFixed(1)), race.time,
+    const ghost = this.ghost?.ghost;
+    if (this.solo) {
+      // 分差：跑到同一个地方，比影子早到还是晚到
+      if (this.pace && race.going && !me.time) { const d = race.time - this.pace.when(me.s + course.slack(g.car.pos.x, g.car.pos.z, me.i)); this.delta += (d - this.delta) * Math.min(1, dt * 6); }
+      const left = course.closed ? t('圈 {0} / {1}', race.lapNow, course.track.laps) : t('剩 {0} 公里', (race.left / 1000).toFixed(1));
+      ui.race.versus(ghost ? this.delta : null, left, race.time, ghost ? { name: this.label(ghost), time: lapTime(ghost.time) } : null);
+    } else ui.race.status(me.place, race.runners.length, course.closed ? t('圈 {0} / {1}', race.lapNow, course.track.laps) : t('剩 {0} 公里', (race.left / 1000).toFixed(1)), race.time,
       race.order.map((r) => ({ place: r.place, name: r.me ? t('你') : r.name, me: r.me, gap: r.me ? '' : r.time ? lapTime(r.time) : race.going ? gap(r.s) : '', burn: !!r.racer && r.racer.burn > 0 })));
     ui.race.tank(this.tank, this.burning);
     // 名牌
@@ -354,6 +441,11 @@ export class Racing {
       _p.copy(pos).setY(pos.y + r.racer.car.spec.height + 0.55).project(cam);
       if (_p.z > 1 || Math.abs(_p.x) > 1.05 || Math.abs(_p.y) > 1.05) continue;
       tags.push({ x: (_p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - _p.y * 0.5) * innerHeight, name: r.name, place: r.place, k: clamp((120 - d) / 40, 0, 1) });
+    }
+    if (this.ghost?.group.visible && ghost) {
+      const d = this.ghost.pos.distanceTo(cam.position);
+      _p.copy(this.ghost.pos).setY(this.ghost.pos.y + this.ghost.height + 0.5).project(cam);
+      if (d > 5 && d < 260 && _p.z < 1 && Math.abs(_p.x) < 1.05 && Math.abs(_p.y) < 1.05) tags.push({ x: (_p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - _p.y * 0.5) * innerHeight, name: this.label(ghost), place: 0, k: clamp((260 - d) / 80, 0, 1) * 0.85 });
     }
     ui.race.tag(tags);
     // 前方弯道
@@ -370,7 +462,7 @@ export class Racing {
     this.routeCache ??= new Map();
     let r = this.routeCache.get(this.track);
     if (!r) this.routeCache.set(this.track, (r = this.route(this.track)));
-    return { route: r, rivals: race.runners.filter((q) => q.racer).map((q) => ({ x: q.racer!.car.pos.x, z: q.racer!.car.pos.z, place: q.place })) };
+    return { route: r, rivals: race.runners.filter((q) => q.racer).map((q) => ({ x: q.racer!.car.pos.x, z: q.racer!.car.pos.z, place: q.place })).concat(this.ghost?.group.visible ? [{ x: this.ghost.pos.x, z: this.ghost.pos.z, place: 0 }] : []) };
   }
   private routeCache?: Map<string, Route>;
 }

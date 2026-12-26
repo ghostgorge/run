@@ -3,6 +3,8 @@ export type VehicleId = 'sport' | 'sedan' | 'suv' | 'bike' | 'pickup' | 'hyper' 
 export type ShapeId = VehicleId | 'wagon' | 'van' | 'truck' | 'armor';
 /** 轮毂样式 */
 export type RimId = 'five' | 'twin' | 'ten' | 'mesh' | 'dish' | 'blade';
+/** 尾翼：原厂的、拆掉、赛道大尾翼 */
+export type WingId = 'stock' | 'none' | 'track';
 export type Livery = 'police' | 'swat' | 'taxi';
 
 export interface VehicleSpec {
@@ -48,6 +50,11 @@ export interface VehicleSpec {
   /** 轮毂样式，不填用车型默认的 */
   rim?: RimId;
   rimColor?: number;
+  wing?: WingId;
+  /** 氮气改装等级 */
+  nitro?: number;
+  /** 改装前的规格 */
+  stock?: VehicleSpec;
   sound: { base: number; cyl: number; growl: number; bright: number };
 }
 

@@ -28,8 +28,9 @@ import { Player as VoicePlayer } from '../voice/Player';
 import { caption, type Cue, URGENT } from '../voice/script';
 import { dashInfo } from '../vehicle/cockpit';
 import { EIGHT } from '../race/rivals';
-import { save } from '../race/store';
+import { keep, money, save } from '../race/store';
 import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
+import { tuned } from '../vehicle/tuning';
 import type { DriveInput, VehiclePhysics } from '../vehicle/VehiclePhysics';
 import type { VehicleView } from '../vehicle/VehicleView';
 import { warmFigures } from '../foot/figure';
@@ -175,9 +176,13 @@ export class Game {
       lang: () => this.relang(),
       race: (on) => this.pickMode(on),
       restart: () => { if (this.racing.race) { this.mode = 'drive'; this.toGrid(); } },
+      tuning: (on) => { this.closeup = on; this.idle = 0; },
+      tuned: () => this.refit(),
     }, {
       track: (id) => { if (this.racing.choose(id) && this.racing.on) this.cut(() => { this.placeAt(this.home); this.restock(); }); },
       foe: (id) => this.racing.challenge(id),
+      ghost: (o) => this.racing.haunt(o),
+      toast: (s) => this.ui.toast(s, 2600),
       begin: () => this.start(),
       cancel: () => { this.audio.tick(); this.racing.cancel(); },
       again: () => this.toGrid(),
@@ -205,7 +210,8 @@ export class Game {
     this.ui.showStars(this.stars);
     this.ui.setMode(this.racing.on);
     this.ui.race.racing(!!this.racing.race);
-    if (this.view) this.ui.showVehicle(VEHICLES[this.vehicle], this.vehicle, this.colors[this.vehicle], this.palette(VEHICLES[this.vehicle]));
+    const own = VEHICLES[this.vehicle];
+    if (this.view) this.ui.showVehicle(tuned(own, save.kits[own.id]), this.vehicle, this.colors[this.vehicle], this.palette(own));
   }
   /** 能选的车漆：自带的，加上从八人榜赢来的 */
   private palette(spec: VehicleSpec) { return [...spec.colors, ...EIGHT.filter((b) => save.beaten.includes(b.id)).map((b) => b.color).reverse()]; }
@@ -291,7 +297,7 @@ export class Game {
     this.dress();
     this.applySettings();
     this.bind();
-    this.pickVehicle(0, true);
+    this.pickVehicle(Math.max(0, VEHICLES.findIndex((v) => v.id === save.car)), true);
     this.restock();
     this.ui.showSpawn(this.spawn);
     this.ui.showStars(this.stars);
@@ -335,7 +341,7 @@ export class Game {
       },
       lost: () => this.sky.beat('lost'),
       spotted: () => { this.audio.alert(true); this.sky.beat('found'); },
-      escaped: (s) => { this.sky.beat('escaped'); this.audio.alert(false); this.ui.banner(t('甩掉了'), Ui.summary(s) + (this.car.flats && !this.street.on ? t('。按 R 换轮胎、修车') : '')); },
+      escaped: (s) => { this.sky.beat('escaped'); this.audio.alert(false); const cash = this.racing.escaped(s.top, s.distance); this.ui.banner(t('甩掉了'), Ui.summary(s) + (cash ? t('。') + t('奖金 +{0}', money(cash)) : '') + (this.car.flats && !this.street.on ? t('。按 R 换轮胎、修车') : '')); },
       busted: () => this.fail(true),
       snipe: (from, dir) => this.street.snipe(from, dir),
       sky: (t, c) => { this.radio(t, c); if (c === 'dAir') this.sky.beat('air'); },
@@ -467,6 +473,8 @@ export class Game {
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'drive') this.pause(); });
     document.addEventListener('pointerlockchange', () => {
+      // 锁定是异步的：等它生效时可能已经不需要了
+      if (document.pointerLockElement && !this.wantLock) { this.input.unlock(); return; }
       if (document.pointerLockElement || !this.wantLock || this.mode !== 'drive') return;
       this.lockPauseAt = performance.now();
       this.pause();
@@ -477,6 +485,7 @@ export class Game {
       if (this.mode === 'result') { if (a === 'confirm' && this.racing.reported) this.toGrid(); return; }
       if (this.mode === 'garage') {
         const n = VEHICLES.length;
+        if (a === 'pause') { if (this.ui.tuning) this.ui.setTune(false); return; }
         if (a === 'left') this.pickVehicle((this.vehicle + n - 1) % n);
         else if (a === 'right') this.pickVehicle((this.vehicle + 1) % n);
         else if (this.racing.on && (a === 'up' || a === 'down')) this.ui.race.step(a === 'up' ? -1 : 1);
@@ -506,8 +515,9 @@ export class Game {
   // ───────── 选车 ─────────
   private pickVehicle(i: number, silent = false) {
     this.vehicle = i;
-    const spec = VEHICLES[i];
+    const spec = tuned(VEHICLES[i], save.kits[VEHICLES[i].id]);
     if (!silent) this.audio.tick();
+    if (save.car !== spec.id) { save.car = spec.id; keep(); }
     this.view?.dispose();
     this.car?.dispose();
     this.seat(this.rides.make(spec, this.palette(spec)[this.colors[i]] ?? spec.colors[0]));
@@ -516,6 +526,14 @@ export class Game {
     this.placeAt(this.home);
     this.ui.showVehicle(spec, i, this.colors[i], this.palette(spec));
   }
+  /** 装了新零件：原地换成改好的车 */
+  private refit() {
+    if (this.mode !== 'garage') return;
+    this.pickVehicle(this.vehicle, true);
+  }
+  /** 改装时镜头凑近一些 */
+  private closeup = false;
+  private zoom = 1;
   private pickSpawn(i: number) {
     if (i === this.spawn) return;
     this.spawn = i;
@@ -869,7 +887,7 @@ export class Game {
     const { pursuit, traffic } = this;
     const { racing } = this;
     const ended = this.mode === 'result';
-    const input = racing.race && (driving || ended) ? racing.control(this.controls()) : driving ? this.controls() : IDLE;
+    const input = (racing.race && (driving || ended)) || (driving && racing.armed) ? racing.control(this.controls()) : driving ? this.controls() : IDLE;
     const { street, rides } = this;
     if (driving && !street.on) this.breakables.pre(car);
     const chase = this.mode !== 'garage';
@@ -1009,7 +1027,8 @@ export class Game {
     const target = new Vector3(this.view.pos.x, this.view.pos.y + s.height * 0.42, this.view.pos.z);
     const dir = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     const c = rig.camera;
-    const want = s.bike ? 5.4 : s.length * 1.5 + 3.4;
+    this.zoom = damp(this.zoom, this.closeup ? 0.8 : 1, 5, dt);
+    const want = (s.bike ? 5.4 : s.length * 1.5 + 3.4) * this.zoom;
     const dist = rig.reach(target, dir, want);
     c.position.copy(target).addScaledVector(dir, dist);
     c.up.set(0, 1, 0);
@@ -1125,7 +1144,7 @@ export class Game {
       dashInfo.clock = this.climate.clock;
       ui.where((dashInfo.place = this.place = hit ? hit.road.name : '野地'), area, this.climate.clock);
       // 夜里和坏天气路上车少
-      this.traffic.target = Math.round(this.cars * (this.racing.race ? 0.6 : 1) * (1 - 0.35 * COND.dark - 0.15 * this.climate.rain));
+      this.traffic.target = Math.round(this.cars * (this.racing.race ? (this.racing.solo ? 0 : 0.6) : 1) * (1 - 0.35 * COND.dark - 0.15 * this.climate.rain));
       this.conceal();
     }
   }

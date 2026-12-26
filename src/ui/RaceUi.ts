@@ -1,9 +1,11 @@
 import { settings } from '../core/settings';
 import { t } from '../core/lang';
+import { addFriend, cleanName, dropFriend, encode, friends, type Ghost, mine } from '../race/ghost';
 import type { Entry } from '../race/Racer';
 import { EIGHT } from '../race/rivals';
-import { keep, save, standing, unlocked } from '../race/store';
+import { keep, money, save, standing, unlocked } from '../race/store';
 import { trackOf, TRACKS } from '../race/tracks';
+import { specOf } from '../vehicle/specs';
 import { VARIANTS } from '../vehicle/variants';
 import { css, h, show } from './dom';
 import { drawRoute, type Route } from './map';
@@ -12,6 +14,9 @@ export interface RaceEventsUi {
   /** 选了赛道或榜上的车手 */
   track(id: string): void;
   foe(id: string | null): void;
+  /** 影子赛：和谁比 */
+  ghost(o: Opponent): void;
+  toast(text: string): void;
   begin(): void;
   cancel(): void;
   again(): void;
@@ -21,9 +26,14 @@ export interface RaceEventsUi {
 export interface Line { place: number; name: string; me: boolean; gap: string; burn: boolean }
 export interface Result { place: number; name: string; car: string; me: boolean; time: string }
 
+/** 影子赛的对手：自己的最好成绩，或朋友发来的影子 */
+export type Opponent = 'mine' | Ghost;
 /** 名次：中文“第 3 名”，英文“3rd place” */
 export const nth = (n: number) => (settings.lang === 'en' ? `${n}${['', 'st', 'nd', 'rd'][n] ?? 'th'}` : String(n));
-export const lapTime = (s: number) => { const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
+/** 先归到毫秒再取一位小数，同一个成绩在哪里显示都一样 */
+export const lapTime = (s: number) => { const n = Math.round(Math.round(s * 1000) / 100); return `${Math.floor(n / 600)}:${((n % 600) / 10).toFixed(1).padStart(4, '0')}`; };
+/** 分差：带正负号，两位小数 */
+export const exact = (d: number) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`;
 
 /** 赛车模式的界面：选赛道、匹配、比赛中的名次与氮气、成绩单 */
 export class RaceUi {
@@ -46,17 +56,25 @@ export class RaceUi {
   private readonly tabs: HTMLElement[];
   private readonly place = h('b'); private readonly of = h('span'); private readonly lap = h('div'); private readonly clock = h('div', { class: 'clock' }); private readonly rows = h('ol');
   private readonly bar = h('i');
-  private eight = false;
+  private tab = 0;
+  private get eight() { return this.tab === 1; }
+  private get solo() { return this.tab === 2; }
+  private versusId = 'mine';
+  onGo: (label: string) => void = () => undefined;
+  get goLabel() { return this.solo ? t('出发') : t('匹配'); }
+  private readonly ghosts = h('div', { class: 'ghosts', hidden: true });
+  private readonly police: HTMLElement;
+  private readonly purse = h('span', { class: 'note' });
   private foe: string | null = null;
   private readonly tagEls: HTMLElement[] = [];
   private routeOf: (id: string) => Route = () => ({ x: [], z: [], closed: false, length: 0 });
 
   constructor(private readonly base: HTMLCanvasElement, private readonly on: RaceEventsUi, extras: (Node | null)[]) {
-    this.tabs = [t('匹配赛'), t('八人榜')].map((name, i) => h('button', { role: 'radio', onclick: () => { this.eight = !!i; on.sound(); this.pick(i ? this.next() : null, save.track); } }, name));
-    this.panel = h('section', { class: 'place tracks', hidden: true }, h('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('比赛类型') }, ...this.tabs), h('div', { class: 'map' }, this.canvas), this.list, this.hint, ...extras.filter((e) => e !== null));
+    this.tabs = [t('匹配赛'), t('八人榜'), t('影子赛')].map((name, i) => h('button', { role: 'radio', onclick: () => { this.tab = i; on.sound(); this.pick(i === 1 ? this.next() : null, save.track); } }, name));
+    this.panel = h('section', { class: 'place tracks', hidden: true }, h('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('比赛类型') }, ...this.tabs), h('div', { class: 'map' }, this.canvas), this.list, this.hint, this.ghosts, ...extras.filter((e) => e !== null));
     const police = h('input', { type: 'checkbox', id: 'r-police', checked: save.police });
     police.addEventListener('change', () => { save.police = police.checked; keep(); on.sound(); });
-    this.side = h('div', { class: 'heat', hidden: true }, h('b', {}, t('车手积分')), this.rating, h('label', { for: 'r-police' }, police, t('警察会来抓人')));
+    this.side = h('div', { class: 'heat', hidden: true }, h('b', {}, t('车手积分')), this.rating, this.purse, (this.police = h('label', { for: 'r-police' }, police, t('警察会来抓人'))));
     this.hud.append(h('div', { class: 'pos' }, this.place, this.of), h('div', { class: 'info' }, this.lap, this.clock), this.rows);
     this.nitro.append(h('kbd', {}, 'Shift'), h('div', {}, this.bar), h('span', {}, t('氮气')));
   }
@@ -64,12 +82,52 @@ export class RaceUi {
   /** 榜上下一个该挑战的人 */
   private next() { for (let i = EIGHT.length - 1; i >= 0; i--) if (!save.beaten.includes(EIGHT[i].id)) return EIGHT[i].id; return EIGHT[0].id; }
 
+  // ───────── 影子 ─────────
+  private rival(track: string): Opponent { return friends(track)[Number(this.versusId.slice(1))] && this.versusId[0] === 'f' ? friends(track)[Number(this.versusId.slice(1))] : 'mine'; }
+  private spirits(track: string) {
+    const own = mine(track); const others = friends(track);
+    const who = this.rival(track);
+    const pick = h('select', { id: 'g-who' }, h('option', { value: 'mine' }, own ? t('自己的最好成绩 {0}', lapTime(own.time)) : t('还没有自己的影子，先跑一次')), ...others.map((g, i) => h('option', { value: `f${i}`, selected: who === g }, `${g.name || t('朋友的影子')}  ${lapTime(g.time)}  ${t(specOf(g.car).name)}`)));
+    pick.addEventListener('change', () => { this.versusId = pick.value; this.on.ghost(this.rival(track)); this.on.sound(); this.refresh(); });
+    const name = h('input', { type: 'text', id: 'g-name', maxlength: '12', placeholder: t('你的名字'), value: save.name, autocomplete: 'off', spellcheck: 'false' });
+    name.addEventListener('change', () => { save.name = name.value = cleanName(name.value); keep(); });
+    const code = h('input', { type: 'text', id: 'g-code', placeholder: t('把朋友的影子代码粘贴到这里'), autocomplete: 'off', spellcheck: 'false' });
+    code.addEventListener('input', () => {
+      if (code.value.length < 20) return;
+      const g = addFriend(code.value);
+      code.value = '';
+      if (!g) { this.on.toast(t('这段代码不完整，请让朋友重新复制')); return; }
+      this.on.toast(t('收到{0}的影子：{1} {2}', g.name || t('朋友'), t(trackOf(g.track).name), lapTime(g.time)));
+      const i = friends(g.track).findIndex((q) => q.time === g.time && q.name === g.name);
+      save.track = g.track;
+      this.versusId = i < 0 ? 'mine' : `f${i}`;
+      this.pick(null, g.track);
+    });
+    this.ghosts.replaceChildren(
+      h('label', { for: 'g-who' }, t('和谁比')), h('div', {}, pick, who !== 'mine' && h('button', { title: t('删掉这个影子'), 'aria-label': t('删掉这个影子'), onclick: () => { dropFriend(who); this.versusId = 'mine'; this.pick(null, track); this.on.sound(); } }, '×')),
+      h('label', { for: 'g-name' }, t('名字')), h('div', {}, name, h('button', { disabled: !own, onclick: () => { save.name = cleanName(name.value); keep(); if (own) this.copy({ ...own, name: save.name || own.name }); } }, t('复制我的影子'))),
+      code);
+  }
+  /** 把影子代码放进剪贴板；放不进去就显示出来让人自己复制 */
+  copy(g: Ghost) {
+    const text = `RUN ${t('影子赛')} · ${t(trackOf(g.track).name)} ${lapTime(g.time)} · ${t(specOf(g.car).name)}\n${encode(g)}`;
+    const manual = () => {
+      const box = h('textarea', { readonly: true, rows: '7' }); box.value = text;
+      const panel = h('div', { class: 'sheet copy', role: 'dialog', 'aria-label': t('复制影子代码') }, h('div', { class: 'lobby' }, h('p', {}, t('按 Ctrl+C 复制下面的代码，发给朋友')), box, h('div', { class: 'acts' }, h('button', { onclick: () => panel.remove() }, t('关闭')))));
+      this.match.parentElement?.append(panel);
+      box.focus(); box.select();
+    };
+    const said = () => this.on.toast(t('影子代码已复制，发给朋友粘贴就能比'));
+    try { navigator.clipboard.writeText(text).then(said, manual); } catch { manual(); }
+  }
+
   // ───────── 选赛道 ─────────
   pick(foe: string | null, track: string) {
     this.foe = foe;
+    if (track !== save.track) this.versusId = 'mine';
     const boss = EIGHT.find((b) => b.id === foe) ?? null;
     if (!boss) { save.track = trackOf(track).id; keep(); }
-    this.on.foe(foe);
+    if (this.solo) this.on.ghost(this.rival(track)); else this.on.foe(foe);
     this.on.track(boss ? boss.track : track);
     this.refresh();
   }
@@ -88,7 +146,7 @@ export class RaceUi {
   refresh() {
     const boss = EIGHT.find((b) => b.id === this.foe) ?? null;
     const track = trackOf(boss ? boss.track : save.track);
-    this.tabs.forEach((b, i) => b.setAttribute('aria-checked', String(!!i === this.eight)));
+    this.tabs.forEach((b, i) => b.setAttribute('aria-checked', String(i === this.tab)));
     const r = this.routeOf(track.id);
     drawRoute(this.canvas, this.base, r);
     this.canvas.setAttribute('aria-label', t(track.name));
@@ -99,9 +157,16 @@ export class RaceUi {
         const open = unlocked(i);
         return item(b.id === this.foe, !open, () => this.pick(b.id, save.track), `${i + 1}  ${open ? t(b.name) : '———'}`, save.beaten.includes(b.id) ? t('赢过') : open ? t(trackOf(b.track).name) : t('未解锁'));
       }).reverse());
-    } else this.list.replaceChildren(...TRACKS.map((q) => item(q.id === track.id, false, () => this.pick(null, q.id), t(q.name), q.laps > 1 ? t('{0} 圈，{1}', q.laps, km(q.id)) : km(q.id))));
+    } else this.list.replaceChildren(...TRACKS.map((q) => item(q.id === track.id, false, () => this.pick(null, q.id), t(q.name), this.solo ? (mine(q.id) ? lapTime(mine(q.id)!.time) : '—') : q.laps > 1 ? t('{0} 圈，{1}', q.laps, km(q.id)) : km(q.id))));
     const best = save.best[track.id];
     this.hint.replaceChildren(boss ? t('“{0}”', t(boss.line)) : t(track.hint), h('br'), boss ? t('赢了送“{0}”车漆', t(boss.paint)) : best ? t('最好成绩 {0}', lapTime(best.time)) : t('还没有成绩'));
+    show(this.hint, !this.solo);
+    this.panel.classList.toggle('solo', this.solo);
+    this.onGo(this.goLabel);
+    show(this.ghosts, this.solo);
+    if (this.solo) this.spirits(track.id);
+    show(this.police, !this.solo);
+    this.purse.textContent = this.solo ? t('奖金 {0}，路上没有车和警察', money(save.cash)) : t('奖金 {0}', money(save.cash));
     const n = standing();
     this.rating.replaceChildren(h('b', {}, String(save.rating)), n > 8 ? t('未上榜') : t('八人榜第 {0}', n));
   }
@@ -141,8 +206,10 @@ export class RaceUi {
   cancel() { clearTimeout(this.timer); show(this.match, false); }
 
   // ───────── 比赛中 ─────────
-  racing(on: boolean) {
+  racing(on: boolean, solo = false) {
     for (const e of [this.hud, this.nitro, this.tags]) show(e, on);
+    this.hud.classList.toggle('solo', solo);
+    this.place.className = '';
     if (!on) { show(this.sign, false); show(this.count, false); this.key = ''; }
   }
   private key = '';
@@ -156,6 +223,20 @@ export class RaceUi {
     this.lap.textContent = lap;
     this.rows.replaceChildren(...lines.map((l) => h('li', { class: l.me ? 'me' : l.burn ? 'burn' : '' }, h('i', {}, String(l.place)), h('b', {}, l.name), h('span', {}, l.gap))));
   }
+  /** 影子赛：大字显示分差，绿快红慢 */
+  versus(delta: number | null, lap: string, time: number, ghost: { name: string; time: string } | null) {
+    this.clock.textContent = lapTime(Math.max(0, time));
+    const text = delta === null ? '' : exact(delta);
+    if (this.place.textContent !== text) { this.place.textContent = text; this.place.className = delta !== null && delta < 0 ? 'ahead' : 'behind'; }
+    const key = `${lap}|${ghost?.name}|${ghost?.time}`;
+    if (key === this.key) return;
+    this.key = key;
+    this.of.textContent = '';
+    this.lap.textContent = lap;
+    this.rows.replaceChildren(...(ghost ? [h('li', {}, h('i', {}, '◆'), h('b', {}, ghost.name), h('span', {}, ghost.time))] : []));
+  }
+  /** 追逐时：装了氮气才显示罐子 */
+  boost(on: boolean) { show(this.nitro, on); }
   tank(v: number, on: boolean) {
     this.bar.style.transform = `scaleX(${v.toFixed(3)})`;
     this.nitro.classList.toggle('on', on);
@@ -171,7 +252,8 @@ export class RaceUi {
       e.style.transform = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) translate(-50%, -100%)`;
       e.style.opacity = q.k.toFixed(2);
       const [a, b] = e.children;
-      if (a.textContent !== String(q.place)) a.textContent = String(q.place);
+      const no = q.place ? String(q.place) : '◆';
+      if (a.textContent !== no) a.textContent = no;
       if (b.textContent !== q.name) b.textContent = q.name;
     });
   }
@@ -197,12 +279,12 @@ export class RaceUi {
   private countTimer = 0;
 
   // ───────── 成绩单 ─────────
-  results(title: string, note: string, rows: Result[], gain: number | null, extra: string) {
+  results(title: string, note: string, rows: Result[], gain: number | null, extra: string, taped: Ghost | null = null) {
     const list = h('ol', { class: 'board' }, ...rows.map((r) => h('li', { class: r.me ? 'me' : '' }, h('i', {}, String(r.place)), h('b', {}, r.name), h('span', {}, r.car), h('em', {}, r.time))));
     this.sheet.setAttribute('aria-label', t('成绩'));
     this.sheet.replaceChildren(h('div', { class: 'result' }, h('h2', {}, title), h('p', { class: 'sub' }, note), list,
       h('p', { class: 'gain' }, gain === null ? '' : t('积分 {0}（{1}）', save.rating, (gain >= 0 ? '+' : '') + gain), extra ? h('b', {}, extra) : null),
-      h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => this.on.again() }, t('再来一次'), h('kbd', {}, 'Enter')), h('button', { onclick: () => this.on.garage() }, t('换车、换赛道')))));
+      h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => this.on.again() }, t('再来一次'), h('kbd', {}, 'Enter')), taped && h('button', { onclick: () => this.copy({ ...taped, name: save.name }) }, t('复制这次的影子')), h('button', { onclick: () => this.on.garage() }, t('换车、换赛道')))));
     show(this.sheet, true);
   }
   closeResults() { show(this.sheet, false); }

@@ -50,19 +50,22 @@ export class Race {
   ease = 1;
   private counted = 4;
   private settle = 0;
+  /** 一个人跑：发车位靠近路中间，不贴着路边停的车 */
+  private readonly alone: boolean;
 
   constructor(readonly physics: Physics, readonly course: Course, readonly car: VehiclePhysics, field: Entry[], slot: number, private readonly on: RaceEvents, readonly rand: () => number = Math.random) {
     course.prepare();
+    this.alone = !field.length;
     const make = (me: boolean, racer: Racer | null, entry: Entry | null, k: number): Runner => {
-      const s = -Race.back(k);
       const p = this.slot(k);
-      return { name: entry?.name ?? '', me, racer, entry, i: course.locate(p.x, p.z, -1).i, off: 0, s, lap: 1, lapAt: 0, best: 0, time: 0, place: k + 1 };
+      const { i } = course.locate(p.x, p.z, -1);
+      return { name: entry?.name ?? '', me, racer, entry, i, off: 0, s: course.from(i), lap: 1, lapAt: 0, best: 0, time: 0, place: k + 1 };
     };
     this.me = make(true, null, null, slot);
     let k = 0;
     for (const e of field) {
       if (k === slot) k++;
-      this.runners.push(make(false, new Racer(physics, e, k, course, this.ground(this.slot(k)), car.spec, rand), e, k));
+      this.runners.push(make(false, new Racer(physics, e, k, course, this.ground(this.slot(k)), car.spec.stock ?? car.spec, rand), e, k));
       k++;
     }
     this.runners.push(this.me);
@@ -77,7 +80,7 @@ export class Race {
     const s = course.start - Race.back(k);
     const p = course.spot(s, 0);
     const i = course.locate(p.x, p.z, -1).i;
-    const o = clamp(k % 2 ? Math.min(3, course.hi[i] - 0.2) : -Math.min(3, -course.lo[i] - 0.2), -3, 3);
+    const o = clamp(k % 2 ? Math.min(3, course.hi[i] - 0.2) : -Math.min(3, -course.lo[i] - 0.2), -3, 3) * (this.alone ? 0.35 : 1);
     return course.spot(s, o);
   }
   private ground<T extends { x: number; y: number; z: number }>(p: T) { p.y = this.physics.groundY(p.x, p.y + 2.5, p.z) ?? p.y; return p; }

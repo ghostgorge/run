@@ -192,6 +192,10 @@ export class Course {
     }
     return { i: k, off: Math.sqrt(best) };
   }
+  /** 第 i 个点离起跑线多远，起跑线之前为负 */
+  from(i: number) { const s = this.d[i] - this.start; return this.closed && s > this.length / 2 ? s - this.length : this.closed && s < -this.length / 2 ? s + this.length : s; }
+  /** 离第 i 个点还差（或已经过了）几米，用来把一格一格的里程补成连续的 */
+  slack(px: number, pz: number, i: number) { return clamp((px - this.x[i]) * this.nz[i] - (pz - this.z[i]) * this.nx[i], -STEP, STEP); }
   /** 里程 s（可以超过一圈）处，偏右 o 米 */
   spot(s: number, o = 0): Spot {
     const { length: L, d } = this;

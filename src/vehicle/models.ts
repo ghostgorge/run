@@ -10,6 +10,7 @@ import { buildChassis } from './chassis';
 import { Cockpit, type Shell } from './cockpit';
 import { decalTexture } from './decals';
 import type { RimId, ShapeId, VehicleSpec } from './specs';
+import { wingsOf } from './tuning';
 
 /**
  * 参数化车模：侧面轮廓 × 俯视收窄 × 截面曲线放样出车身，再用贴合曲面的薄片加上车窗、车灯和接缝。
@@ -438,6 +439,13 @@ function buildCar(spec: VehicleSpec, sh: CarShape, fine = false) {
   /** 圆灯：朝前或朝后的一圈 */
   const round = (part: Geo, x: number, y: number, z: number, r: number, sgn: number, col: RGB, d = 0.03) => { const g = new Geo(); g.cyl(0, 0, 0, r, r, d, 18, col); rotX(g, (sgn * Math.PI) / 2); move(g, x, y, z); append(part, g); };
   const tips = (list: readonly [number, number][], r = 0.048) => { for (const [x, y] of list) { const z = rear(x / W, 0.1)[2]; const g = new Geo(); g.cyl(0, 0, 0, r, r * 1.08, 0.15, 14, CHROME, false); g.cyl(0, 0.005, 0, r * 0.86, r * 0.9, 0.13, 14, BLACK); rotX(g, -Math.PI / 2); move(g, x, y, z + 0.09); append(parts.metal, g); } };
+  if (spec.wing === 'track' && wingsOf(spec).includes('track')) {
+    // 赛道大尾翼：高、宽、两层
+    const z = -H + 0.4; const y = Math.min(roof + 0.06, topY(z) + 0.38);
+    wing(W * 0.88, y, z, 0.36, 0.05, false);
+    patch(t, (u, v) => [u * W * 0.87, y + 0.1 + 0.07 * v - 0.025 * u * u, z - 0.3 - v * 0.13], -1, 1, 0, 1, 10, 2, DARK);
+    patch(t, (u, v) => [u * W * 0.87, y + 0.09 + 0.07 * v - 0.025 * u * u, z - 0.3 - v * 0.13], -1, 1, 0, 1, 10, 2, BLACK, 0, true);
+  }
   if (style === 'sport') {
     // 前脸：大嘴中网、两侧斜切进气口、贴着翼子板往后拉的大灯
     skew(t, front, [[-0.6, 0.1], [0.6, 0.1], [0.5, 0.62], [-0.5, 0.62]], BLACK, 0.006, false, 14, 4);
@@ -487,7 +495,7 @@ function buildCar(spec: VehicleSpec, sh: CarShape, fine = false) {
     SQ(parts.tail, [[-H + 0.003, 0.86], [-H + 0.24, 0.88], [-H + 0.24, 0.9], [-H + 0.003, 0.9]], L1, 0.01);
     for (const x of [-0.66, -0.4, -0.14, 0.14, 0.4, 0.66]) { const p = rear(x, 0.02); t.beam([p[0], p[1] + 0.12, p[2] + 0.04], [p[0], p[1] - 0.05, p[2] - 0.12], 0.014, 0.16, DARK); }
     tips(sh.pipes!, 0.06);
-    wing(0.86, 1.02, -1.98, 0.34, 0.1);
+    if (!spec.wing || spec.wing === 'stock') wing(0.86, 1.02, -1.98, 0.34, 0.1);
     plate(rear, 0.42, -1);
   } else if (style === 'muscle') {
     // 整幅黑中网里藏着四只圆灯，镀铬保险杠，机盖进气与双条纹
@@ -538,7 +546,7 @@ function buildCar(spec: VehicleSpec, sh: CarShape, fine = false) {
     skew(t, rear, [[-0.92, 0], [0.92, 0], [0.84, 0.3], [-0.84, 0.3]], BLACK, 0.008, true, 12, 3);
     for (const x of [-0.45, -0.15, 0.15, 0.45]) { const p = rear(x, 0.02); t.beam([p[0], p[1] + 0.08, p[2] + 0.02], [p[0], p[1] - 0.03, p[2] - 0.08], 0.016, 0.12, DARK); }
     tips(sh.pipes!, 0.056);
-    wing(0.8, 1.17, -1.86, 0.3, 0.06);
+    if (!spec.wing || spec.wing === 'stock') wing(0.8, 1.17, -1.86, 0.3, 0.06);
     plate(rear, 0.45, -1);
   } else if (style === 'sedan' || style === 'wagon') {
     F(t, -0.5, 0.5, 0.46, 0.76, BLACK); F(t, -0.85, 0.85, 0.05, 0.22, DARK);
@@ -679,6 +687,8 @@ const rotY = (g: Geo, a: number) => { const c = Math.cos(a); const s = Math.sin(
 
 /** 轮子：轴向为 x，外侧朝 +x */
 const RIMS: Partial<Record<ShapeId, RimId>> = { sport: 'twin', hyper: 'blade', muscle: 'dish', hatch: 'mesh', coupe: 'ten', wagon: 'ten' };
+/** 这辆车现在（或原厂）是哪种轮毂 */
+export const rimOf = (spec: VehicleSpec): RimId => spec.rim ?? RIMS[spec.shape ?? spec.id] ?? 'five';
 const RIM_COLORS: Partial<Record<ShapeId, number>> = { sport: 0x565c63, hyper: 0x2f3338, muscle: 0xc4cace, hatch: 0xdedfda, coupe: 0xc79a3c, pickup: 0x9aa1a7, suv: 0x44494e };
 export function wheelGeometry(spec: VehicleSpec): BufferGeometry {
   const g = new Geo();
@@ -703,7 +713,7 @@ export function wheelGeometry(spec: VehicleSpec): BufferGeometry {
   const rr = R * (spec.bike ? 0.76 : spec.wheelR > 0.4 ? 0.62 : (spec.shape ?? spec.id) in RIMS ? 0.75 : 0.71);
   ring([[-w, rr], [-w, R * 0.93], [-w * 0.72, R], [w * 0.72, R], [w, R * 0.93], [w, rr]], RUBBER);
   const shape = spec.shape ?? spec.id;
-  const rim: RimId = spec.rim ?? RIMS[shape] ?? 'five';
+  const rim = rimOf(spec);
   const RIM = rgb(spec.rimColor ?? RIM_COLORS[shape] ?? 0xb9c0c5);
   ring([[w, rr], [w * 0.92, rr * 0.93], [-w * 0.6, rr * 0.9]], RIM);
   ring([[-w * 0.95, rr * 0.9], [-w, rr]], RIM);
