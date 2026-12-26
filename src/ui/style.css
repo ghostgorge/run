@@ -444,3 +444,8 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
   .race ol, .turn { display: none; }
   .garage .langs { align-self: flex-start; }
 }
+
+/* 很矮的窗口：排行榜和按键提示缩一圈，不压住小地图和车速 */
+@media (max-height: 600px) {
+  .race, .keys { zoom: .8; }
+}
