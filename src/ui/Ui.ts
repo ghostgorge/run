@@ -1,3 +1,4 @@
+import { desktop, onFullscreen, setFullscreen } from '../core/screen';
 import { saveSettings, settings, type Quality } from '../core/settings';
 import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
 import { SKY_KINDS, TIMES, WEATHER } from '../world/climate';
@@ -164,6 +165,7 @@ export class Ui {
     };
     this.garage = h('div', { class: 'garage' },
       h('div', { class: 'brand' }, 'RUN'),
+      desktop && h('button', { class: 'quit', onclick: () => desktop!.quit() }, '退出游戏'),
       touch && h('div', { class: 'touch' }, '目前需要键盘或手柄，手机触屏还不能开车'),
       h('section', { class: 'car' }, el.kind, el.name, el.blurb, stats, el.swatches),
       h('section', { class: 'place' }, h('h2', {}, '从哪里出发'), map, list, el.hint,
@@ -472,13 +474,17 @@ export class Ui {
         saveSettings(); on.settings(); on.sound();
       } }, t));
     }
+    const full = h('input', { type: 'checkbox', id: 's-full' });
+    full.addEventListener('change', () => setFullscreen(full.checked));
+    onFullscreen((on) => { full.checked = on; });
     const row = (id: string, t: string, ctl: HTMLElement, note?: string) => [h('label', { for: id }, t, note ? h('small', {}, note) : null), ctl];
     const keys = (list: Help) => { const e = h('dl'); for (const [k, t] of list) e.append(h('dt', {}, ...k.map(kbd)), h('dd', {}, t)); return e; };
     const pad = (t: string) => h('p', { class: 'pad' }, t);
     this.pause = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': '暂停' }, h('div', { class: 'pause panel' },
-      h('div', { class: 'acts' }, h('h2', {}, '暂停'), act('继续', on.resume, 'main'), act('回到路上', on.reset), act('换车、换地点', on.garage)),
+      h('div', { class: 'acts' }, h('h2', {}, '暂停'), act('继续', on.resume, 'main'), act('回到路上', on.reset), act('换车、换地点', on.garage), desktop ? act('退出游戏', () => desktop!.quit()) : null),
       h('div', {}, h('h3', {}, '设置'), h('div', { class: 'set' },
         h('span', {}, '画质'), seg,
+        ...row('s-full', '全屏', full, 'F11 也可以'),
         ...row('s-auto', '自动调节清晰度', check('s-auto', () => settings.autoScale, (v) => { settings.autoScale = v; }), '卡顿时降低分辨率，还不够就换低一档画质'),
         ...row('s-vol', '音量', range('s-vol', 0, 1, 0.05, () => settings.volume, (v) => { settings.volume = v; })),
         ...row('s-mouse', '鼠标灵敏度', range('s-mouse', 0.3, 2.5, 0.1, () => settings.mouse, (v) => { settings.mouse = v; })),

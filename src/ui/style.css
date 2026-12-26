@@ -34,6 +34,8 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .garage { position: absolute; inset: 0; display: grid; grid-template: auto 1fr auto / minmax(320px, 430px) 1fr 290px; padding: 34px 44px 32px; gap: 0 28px;
   background: linear-gradient(90deg, rgba(20,24,27,.82), rgba(20,24,27,.5) 26%, rgba(20,24,27,0) 46%), linear-gradient(0deg, rgba(20,24,27,.8), rgba(20,24,27,0) 30%); }
 .garage .brand { grid-area: 1 / 1; font: 400 46px/1 var(--title); }
+.garage .quit { position: absolute; top: 12px; right: 44px; padding: 4px 12px; font-size: 14px; background: var(--ink); }
+.garage .quit:hover { color: var(--paper); background: var(--ink-2); }
 .car { grid-area: 2 / 1; align-self: center; }
 .car .kind { font-size: 17px; color: var(--dim); }
 .car h1 { font: 400 clamp(54px, 6.2vw, 92px)/1 var(--title); margin: 4px 0 14px; white-space: nowrap; }

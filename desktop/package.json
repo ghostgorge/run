@@ -1,0 +1,32 @@
+{
+  "name": "run-desktop",
+  "productName": "RUN",
+  "private": true,
+  "version": "1.0.0",
+  "description": "RUN 警匪追逐",
+  "author": "ghostgorge",
+  "repository": "github:ghostgorge/run",
+  "main": "main.cjs",
+  "scripts": {
+    "web": "node sync.mjs",
+    "start": "node sync.mjs && electron .",
+    "exe": "node sync.mjs && electron-builder --win portable --x64 --publish never",
+    "zip": "node sync.mjs && electron-builder --win zip --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.ghostgorge.run",
+    "productName": "RUN",
+    "copyright": "RUN",
+    "directories": { "output": "out", "buildResources": "." },
+    "files": ["main.cjs", "preload.cjs", "icon.png", "web/**/*"],
+    "electronLanguages": ["zh-CN", "en-US"],
+    "win": { "icon": "icon.ico", "signExecutable": false },
+    "portable": { "artifactName": "RUN-${version}.exe", "unpackDirName": "RUN" },
+    "publish": null,
+    "compression": "normal"
+  }
+}

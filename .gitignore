@@ -1,4 +1,6 @@
 node_modules
 dist
+desktop/web
+desktop/out
 *.log
 .DS_Store
