@@ -36,9 +36,23 @@ const slimFonts: Plugin = {
   },
 };
 
+/** 不带人声的包：不去引用录音，mp3 才不会进包 */
+let mode = '';
+const dropVoice: Plugin = {
+  name: 'drop-voice',
+  enforce: 'pre',
+  configResolved(c) { mode = c.mode; },
+  transform(code, id) {
+    if (mode !== 'toy-mute' || !/src[\\/]voice[\\/]Player\.ts$/.test(id)) return null;
+    const out = code.replace(/import\.meta\.glob<string>\([^)]*\)/, '({} as Record<string, string>)');
+    if (out === code) throw new Error('Player.ts 里没找到录音的引用，去不掉人声');
+    return out;
+  },
+};
+
 export default defineConfig({
   // 相对路径：放到任何子目录（GitHub Pages、Electron）都能直接运行
   base: './',
-  plugins: [slimFonts],
+  plugins: [slimFonts, dropVoice],
   build: { target: 'es2022', chunkSizeWarningLimit: 6000, assetsInlineLimit: 0 },
 });

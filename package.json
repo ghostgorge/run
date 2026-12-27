@@ -9,7 +9,8 @@
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "voice": "tsx tools/voice.mts"
+    "voice": "tsx tools/voice.mts",
+    "toy": "tsx tools/toy.mts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

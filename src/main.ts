@@ -4,7 +4,12 @@ import '@fontsource/barlow-condensed/latin-500.css';
 import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import './ui/style.css';
+import { SPOKEN } from './core/edition';
+import { settings } from './core/settings';
 import { Game } from './game/Game';
+
+// 没带人声的包，等同于在设置里关掉配音：电台只响提示音，字幕照常
+if (!SPOKEN) settings.voice = false;
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const label = () => document.querySelector('.loading p');

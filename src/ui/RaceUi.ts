@@ -7,6 +7,7 @@ import { keep, money, save, standing, unlocked } from '../race/store';
 import { trackOf, TRACKS } from '../race/tracks';
 import { specOf } from '../vehicle/specs';
 import { VARIANTS } from '../vehicle/variants';
+import { TOY } from '../core/edition';
 import { css, h, show } from './dom';
 import { drawRoute, type Route } from './map';
 
@@ -89,6 +90,8 @@ export class RaceUi {
     const who = this.rival(track);
     const pick = h('select', { id: 'g-who' }, h('option', { value: 'mine' }, own ? t('自己的最好成绩 {0}', lapTime(own.time)) : t('还没有自己的影子，先跑一次')), ...others.map((g, i) => h('option', { value: `f${i}`, selected: who === g }, `${g.name || t('朋友的影子')}  ${lapTime(g.time)}  ${t(specOf(g.car).name)}`)));
     pick.addEventListener('change', () => { this.versusId = pick.value; this.on.ghost(this.rival(track)); this.on.sound(); this.refresh(); });
+    const versus = [h('label', { for: 'g-who' }, t('和谁比')), h('div', {}, pick, who !== 'mine' && h('button', { title: t('删掉这个影子'), 'aria-label': t('删掉这个影子'), onclick: () => { dropFriend(who); this.versusId = 'mine'; this.pick(null, track); this.on.sound(); } }, '×'))];
+    if (TOY) { this.ghosts.replaceChildren(...versus); return; }
     const name = h('input', { type: 'text', id: 'g-name', maxlength: '12', placeholder: t('你的名字'), value: save.name, autocomplete: 'off', spellcheck: 'false' });
     name.addEventListener('change', () => { save.name = name.value = cleanName(name.value); keep(); });
     const code = h('input', { type: 'text', id: 'g-code', placeholder: t('把朋友的影子代码粘贴到这里'), autocomplete: 'off', spellcheck: 'false' });
@@ -104,7 +107,7 @@ export class RaceUi {
       this.pick(null, g.track);
     });
     this.ghosts.replaceChildren(
-      h('label', { for: 'g-who' }, t('和谁比')), h('div', {}, pick, who !== 'mine' && h('button', { title: t('删掉这个影子'), 'aria-label': t('删掉这个影子'), onclick: () => { dropFriend(who); this.versusId = 'mine'; this.pick(null, track); this.on.sound(); } }, '×')),
+      ...versus,
       h('label', { for: 'g-name' }, t('名字')), h('div', {}, name, h('button', { disabled: !own, onclick: () => { save.name = cleanName(name.value); keep(); if (own) this.copy({ ...own, name: save.name || own.name }); } }, t('复制我的影子'))),
       code);
   }
@@ -284,7 +287,7 @@ export class RaceUi {
     this.sheet.setAttribute('aria-label', t('成绩'));
     this.sheet.replaceChildren(h('div', { class: 'result' }, h('h2', {}, title), h('p', { class: 'sub' }, note), list,
       h('p', { class: 'gain' }, gain === null ? '' : t('积分 {0}（{1}）', save.rating, (gain >= 0 ? '+' : '') + gain), extra ? h('b', {}, extra) : null),
-      h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => this.on.again() }, t('再来一次'), h('kbd', {}, 'Enter')), taped && h('button', { onclick: () => this.copy({ ...taped, name: save.name }) }, t('复制这次的影子')), h('button', { onclick: () => this.on.garage() }, t('换车、换赛道')))));
+      h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => this.on.again() }, t('再来一次'), h('kbd', {}, 'Enter')), taped && !TOY && h('button', { onclick: () => this.copy({ ...taped, name: save.name }) }, t('复制这次的影子')), h('button', { onclick: () => this.on.garage() }, t('换车、换赛道')))));
     show(this.sheet, true);
   }
   closeResults() { show(this.sheet, false); }

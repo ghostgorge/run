@@ -4,6 +4,7 @@ import { saveSettings, settings, type Quality } from '../core/settings';
 import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
 import { SKY_KINDS, TIMES, WEATHER } from '../world/climate';
 import { SPAWNS, WORLD_HALF } from '../world/layout';
+import { SPOKEN } from '../core/edition';
 import { css, h, show } from './dom';
 import { money } from '../race/store';
 import type { JobCard, OfferCard } from '../game/Jobs';
@@ -611,7 +612,7 @@ export class Ui {
         ...row('s-flow', t('时间和天气会变'), check('s-flow', () => settings.flow, (v) => { settings.flow = v; }), t('关掉就一直停在出发时的样子')),
         ...row('s-tone', t('琥珀色调'), check('s-tone', () => settings.amber, (v) => { settings.amber = v; }), t('像老式街头赛车片，偏暖、反差大')),
         ...row('s-live', t('新闻直播'), check('s-live', () => settings.live, (v) => { settings.live = v; }), t('2 星起有新闻直升机跟拍，按 N 放大')),
-        ...row('s-voice', t('人声配音'), check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), t('播音员、电台、警察和路人的说话声')),
+        ...(SPOKEN ? row('s-voice', t('人声配音'), check('s-voice', () => settings.voice, (v) => { settings.voice = v; }), t('播音员、电台、警察和路人的说话声')) : []),
         ...row('s-fps', t('显示帧率'), check('s-fps', () => settings.fps, (v) => { settings.fps = v; show(this.d.fps, v); })))),
       h('div', {}, h('h3', {}, t('开车')), keys(KEY_HELP), pad(PAD_HELP)),
       h('div', {}, h('h3', {}, t('步行')), keys(FOOT_HELP), pad(PAD_FOOT))));
