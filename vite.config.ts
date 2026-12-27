@@ -36,9 +36,28 @@ const slimFonts: Plugin = {
   },
 };
 
-export default defineConfig({
-  // 相对路径：放到任何子目录（GitHub Pages、Electron）都能直接运行
-  base: './',
-  plugins: [slimFonts],
-  build: { target: 'es2022', chunkSizeWarningLimit: 6000, assetsInlineLimit: 0 },
+/** B 站 Toy 版的网页头：接入官方 SDK（App 里要靠它知道安全区），去掉用不到的图标和标签 */
+const toyPage: Plugin = {
+  name: 'toy-page',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html) => ({
+      html: html.replace(/<link rel="icon"[^>]*>\n/, '').replace(/<meta name="claude:search"[^>]*>\n/, ''),
+      tags: [{ tag: 'script', attrs: { src: 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js', defer: true }, injectTo: 'head-prepend' }],
+    }),
+  },
+};
+
+// npm run build        普通网页版，输出到 dist/
+// npm run build:toy    B 站 Toy 版：dist-toy/ 把字体和配音并进 css、js，总共只有三个文件；dist-toy-split/ 分开放，开头下载得少
+export default defineConfig(({ mode }) => {
+  const toy = mode === 'toy' || mode === 'toy-split';
+  return {
+    // 相对路径：放到任何子目录（GitHub Pages、Electron、Toy）都能直接运行
+    base: './',
+    define: { __TOY__: JSON.stringify(toy) },
+    publicDir: toy ? false : 'public',
+    plugins: toy ? [slimFonts, toyPage] : [slimFonts],
+    build: { target: 'es2022', outDir: toy ? `dist-${mode}` : 'dist', chunkSizeWarningLimit: 20000, assetsInlineLimit: mode === 'toy' ? 1e9 : 0 },
+  };
 });

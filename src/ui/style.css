@@ -19,7 +19,7 @@
 html, body { margin: 0; height: 100%; background: var(--ink); color: var(--paper); font: 15px/1.55 var(--body); overflow: hidden; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
-#ui { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+#ui { position: fixed; inset: 0; container: ui / size; pointer-events: none; user-select: none; }
 #ui button, #ui input, #ui select, #ui .panel { pointer-events: auto; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
@@ -313,7 +313,7 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .bigmap .pin.giver:hover { background: var(--paper); color: var(--ink); }
 .bigmap .pin.giver:hover small { color: #4b5559; }
 .locked .bigmap .pin.giver { display: none; }
-@media (max-height: 760px) { .job { bottom: 232px; } .hud.airing .job { bottom: auto; top: 28px; left: 392px; } }
+@container ui (max-height: 760px) { .job { bottom: 232px; } .hud.airing .job { bottom: auto; top: 28px; left: 392px; } }
 
 /* 新闻直播 */
 .live { position: absolute; left: 28px; top: 28px; width: var(--w); --w: 344px; --h: 194px; }
@@ -356,7 +356,7 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .hud.onair .radio { bottom: 190px; }
 .hud.onair .keys { display: none; }
 @media (max-width: 1000px) { .live.full .lower { margin: 0 14px 220px; } }
-@media (max-height: 640px) { .live:not(.full) .crawl { display: none; } }
+@container ui (max-height: 640px) { .live:not(.full) .crawl { display: none; } }
 
 /* 暂停与地图 */
 .sheet { position: absolute; inset: 0; background: rgba(13,16,18,.78); display: grid; place-items: center; padding: 24px; overflow: auto; }
@@ -392,7 +392,7 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .locked .bigmap .pin { background: #59646a; pointer-events: none !important; }
 .bigmap .pin:hover { background: var(--paper); color: var(--ink); }
 
-@media (max-height: 780px) {
+@container ui (max-height: 780px) {
   .garage { padding: 20px 32px 20px; }
   .garage .brand { font-size: 34px; }
   .car h1 { font-size: 60px; }
@@ -524,7 +524,7 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 .hud.racing .street { bottom: 238px; }
 .hud.racing .keys .chase, .hud:not(:has(.n2o:not([hidden]))) .keys .jets { display: none !important; }
 .hud.dim .banner, .hud.dim .race, .hud.dim .turn, .hud.dim .tags, .hud.dim .count, .hud.dim ~ .toast { display: none; }
-@media (max-height: 780px) {
+@container ui (max-height: 780px) {
   .modes { font-size: 21px; }
   .tracks .seg { margin-bottom: 6px; }
   .tracks ul { grid-template-columns: 1fr; }
@@ -548,10 +548,10 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
 }
 
 /* 很矮的窗口：排行榜和按键提示缩一圈，不压住小地图和车速 */
-@media (max-height: 600px) {
+@container ui (max-height: 600px) {
   .race, .keys { zoom: .8; }
 }
-@media (max-height: 760px) {
+@container ui (max-height: 760px) {
   .tune .hint { display: none; }
   .tune .parts li { padding: 4px 0; }
   .tune h3 { margin: 5px 0 3px; }
@@ -559,10 +559,15 @@ kbd { font: 600 14px/1 var(--num); letter-spacing: .02em; display: inline-block;
   .ghosts { margin-top: 6px; gap: 4px 8px; font-size: 13px; }
   .ghosts :is(select, input) { padding: 3px 6px; }
 }
-@media (max-height: 780px) {
+@container ui (max-height: 780px) {
   .tracks.solo ul { grid-template-columns: 1fr 1fr; gap: 0 4px; }
   .tracks.solo li button { padding: 3px 7px; font-size: 13.5px; }
   .tracks.solo li button span { font-size: 12.5px; }
   .tracks.solo .map { height: 96px; }
 }
-@media (max-height: 680px) { .tracks.solo .map { display: none; } .tune .parts span { display: none; } .tune .parts li { padding: 3px 0; } }
+@container ui (max-height: 680px) { .tracks.solo .map { display: none; } .tune .parts span { display: none; } .tune .parts li { padding: 3px 0; } }
+/* 笔记本或内嵌页面里能用的高度不够时，首页整体缩小，免得“开车”按钮掉到画面外。量的是 #ui 而不是窗口，平台占掉的边也算进去 */
+@container ui (max-height: 740px) and (min-width: 1081px) { .garage { zoom: .95; } }
+@container ui (max-height: 690px) and (min-width: 1081px) { .garage { zoom: .87; } }
+@container ui (max-height: 630px) and (min-width: 1081px) { .garage { zoom: .79; } }
+@container ui (max-height: 550px) and (min-width: 1081px) { .garage { zoom: .69; } }

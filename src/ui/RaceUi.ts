@@ -1,5 +1,6 @@
 import { settings } from '../core/settings';
 import { t } from '../core/lang';
+import { TOY } from '../core/toy';
 import { addFriend, cleanName, dropFriend, encode, friends, type Ghost, mine } from '../race/ghost';
 import type { Entry } from '../race/Racer';
 import { EIGHT } from '../race/rivals';
@@ -89,6 +90,9 @@ export class RaceUi {
     const who = this.rival(track);
     const pick = h('select', { id: 'g-who' }, h('option', { value: 'mine' }, own ? t('自己的最好成绩 {0}', lapTime(own.time)) : t('还没有自己的影子，先跑一次')), ...others.map((g, i) => h('option', { value: `f${i}`, selected: who === g }, `${g.name || t('朋友的影子')}  ${lapTime(g.time)}  ${t(specOf(g.car).name)}`)));
     pick.addEventListener('change', () => { this.versusId = pick.value; this.on.ghost(this.rival(track)); this.on.sound(); this.refresh(); });
+    const versus = [h('label', { for: 'g-who' }, t('和谁比')), h('div', {}, pick, who !== 'mine' && h('button', { title: t('删掉这个影子'), 'aria-label': t('删掉这个影子'), onclick: () => { dropFriend(who); this.versusId = 'mine'; this.pick(null, track); this.on.sound(); } }, '×'))];
+    // Toy 平台要求玩家输入的文字都过审，所以那里只和自己的影子比，不放输入框
+    if (TOY) { this.ghosts.replaceChildren(...versus); return; }
     const name = h('input', { type: 'text', id: 'g-name', maxlength: '12', placeholder: t('你的名字'), value: save.name, autocomplete: 'off', spellcheck: 'false' });
     name.addEventListener('change', () => { save.name = name.value = cleanName(name.value); keep(); });
     const code = h('input', { type: 'text', id: 'g-code', placeholder: t('把朋友的影子代码粘贴到这里'), autocomplete: 'off', spellcheck: 'false' });
@@ -104,7 +108,7 @@ export class RaceUi {
       this.pick(null, g.track);
     });
     this.ghosts.replaceChildren(
-      h('label', { for: 'g-who' }, t('和谁比')), h('div', {}, pick, who !== 'mine' && h('button', { title: t('删掉这个影子'), 'aria-label': t('删掉这个影子'), onclick: () => { dropFriend(who); this.versusId = 'mine'; this.pick(null, track); this.on.sound(); } }, '×')),
+      ...versus,
       h('label', { for: 'g-name' }, t('名字')), h('div', {}, name, h('button', { disabled: !own, onclick: () => { save.name = cleanName(name.value); keep(); if (own) this.copy({ ...own, name: save.name || own.name }); } }, t('复制我的影子'))),
       code);
   }

@@ -5,8 +5,10 @@ import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import './ui/style.css';
 import { Game } from './game/Game';
+import { fitToy } from './core/toy';
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
+void fitToy(document.getElementById('ui')!);
 const label = () => document.querySelector('.loading p');
 try {
   const game = new Game(canvas);

@@ -66,7 +66,10 @@ export class Player {
   private fetch(id: string) {
     let p = this.raw.get(id);
     if (!p) {
-      p = fetch(FILES[id]).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+      const url = FILES[id];
+      // 单文件版的配音直接写在代码里，自己解开，不去碰平台可能拦下的 data: 请求
+      p = url.startsWith('data:') ? Promise.resolve(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer)
+        : fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
       this.raw.set(id, p);
       void p.then((b) => { if (!b) this.raw.delete(id); });
     }
