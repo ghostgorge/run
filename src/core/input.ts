@@ -78,6 +78,8 @@ export class Input {
   private wheelAt = 0;
   /** 浏览器或内嵌页面不让锁定鼠标 */
   private refused = false;
+  /** 内嵌页面不许锁鼠标：试过一次就不再试，按住拖动代替 */
+  private barred = false;
   on(fn: (a: Action) => void) { this.listeners.push(fn); }
   /** 点了屏幕上的按钮 */
   press(a: Action) { this.usingPad = this.usingKeys = false; this.emit(a); }
@@ -89,10 +91,10 @@ export class Input {
 
   /** 锁定鼠标；被浏览器或内嵌页面拒绝时退回到按住拖动 */
   lock() {
-    if (PHONE) return;
+    if (PHONE || this.barred) return;
     try {
       const p = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
-      p?.catch?.(() => { this.refused = true; });
+      p?.catch?.((e: DOMException) => { this.refused = true; if (e?.name === 'SecurityError') this.barred = true; });
     } catch { /* 不支持 */ }
   }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
