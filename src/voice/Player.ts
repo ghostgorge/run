@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import { PHONE } from '../core/device';
 import { settings } from '../core/settings';
 import { type Clip, HEADINGS, roadIndex } from './script';
 
@@ -61,6 +62,8 @@ export class Player {
   /** 先把文件取回来，说的时候才不会迟到 */
   async preload() {
     const rest = Object.keys(FILES);
+    // 手机上用到哪句再解哪句，免得一出发就卡一下
+    if (PHONE && FILES[rest[0]]?.startsWith('data:')) return;
     await Promise.all(Array.from({ length: 6 }, async () => { for (let k = rest.shift(); k; k = rest.shift()) await this.fetch(k); }));
   }
   private fetch(id: string) {

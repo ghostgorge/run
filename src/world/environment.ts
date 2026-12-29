@@ -1,3 +1,4 @@
+import { PHONE, VIEW } from '../core/device';
 import {
   BackSide, BufferAttribute, BufferGeometry, Color, FogExp2, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PMREMGenerator,
   Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer, type WebGLRenderTarget,
@@ -267,6 +268,8 @@ function waterMesh(rows: [number, number, number, number][][], mat: MeshStandard
   return m;
 }
 
+/** 天色变多少才重拍环境反射；重拍会顿一下，手机上少拍几次 */
+const SKY_STEP = PHONE ? 0.25 : 0.07;
 const BASE = new Mood();
 const _c = new Color();
 const COOL = new Color(0x9db4c8);
@@ -357,7 +360,7 @@ export class Environment {
     this.hemi.groundColor.copy(m.c.gnd);
     this.hemi.intensity = m.hemi + flash * 2.6;
     this.fog.color.copy(m.c.fog);
-    this.fog.density = m.dense;
+    this.fog.density = PHONE ? Math.max(m.dense, VIEW.fog) : m.dense;
 
     // 共用参数
     const set = (o: { x: number; y: number; z: number }, x: number, y: number, z: number) => { o.x = x; o.y = y; o.z = z; };
@@ -389,7 +392,7 @@ export class Environment {
 
     // 环境反射
     const s = this.seen;
-    if (Math.abs(((k.hour - s.hour + 36) % 24) - 12) > 0.14 || Math.abs(k.gloom - s.gloom) > 0.07 || Math.abs(k.fog - s.fog) > 0.07) {
+    if (Math.abs(((k.hour - s.hour + 36) % 24) - 12) > (PHONE ? 0.7 : 0.14) || Math.abs(k.gloom - s.gloom) > SKY_STEP || Math.abs(k.fog - s.fog) > SKY_STEP) {
       if (time - s.at < 2.5 && time > s.at && Math.abs(k.hour - s.hour) < 0.5) return;
       s.hour = k.hour; s.gloom = k.gloom; s.fog = k.fog; s.at = time;
       u.uDisc.value = 0; u.uFlash.value = 0;

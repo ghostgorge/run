@@ -110,7 +110,7 @@ export function buildBoat(s: VehicleSpec) {
   p.trim.quad([wb, 0.12, zB - 0.02], [-wb, 0.12, zB - 0.02], [-wb, 0.5, zB - 0.02], [wb, 0.5, zB - 0.02], undefined, CREAM);
   patch(p.trim, (u, v) => [(u * 2 - 1) * wb, lerp(0.95, sheer(WELL[1]) + 0.07, v), lerp(zB - 0.095, zB + 0.06, v)], 0, 1, 0, 1, 6, 2, WHITE, 0, false);
   // 仪表罩，正对驾驶位
-  { const from = p.trim.pos.length; loft(p.trim, [{ z: HELM.wheelZ + 0.1, y: 1.0, w: 0.2, h: 0.085 }, { z: HELM.wheelZ + 0.2, y: 1.0, w: 0.22, h: 0.095 }, { z: zB + 0.02, y: 0.96, w: 0.2, h: 0.07 }], BLACK, 3); for (let i = from; i < p.trim.pos.length; i += 3) p.trim.pos[i] += HELM.x; }
+  { const from = p.trim.pos.length; loft(p.trim, [{ z: HELM.wheelZ + 0.1, y: 1.0, w: 0.2, h: 0.085 }, { z: HELM.wheelZ + 0.2, y: 1.0, w: 0.22, h: 0.095 }, { z: zB + 0.02, y: 0.96, w: 0.2, h: 0.07 }], BLACK, 3); for (let i = from; i < p.trim.pos.length; i += 3) p.trim.pos.view[i] += HELM.x; }
   // 转向柱
   limb(p.trim, [HELM.x, HELM.wheelY - 0.02, HELM.wheelZ + 0.03], [HELM.x, HELM.wheelY - 0.16, zB - 0.12], 0.035, 0.05, BLACK);
   // 油门杆
@@ -125,7 +125,7 @@ export function buildBoat(s: VehicleSpec) {
     loft(p.paint, [{ z: z - 0.14, y: 0.575, w: w * 0.62, h: 0.012 }, { z: z + 0.2, y: 0.59, w: w * 0.62, h: 0.012 }], WHITE, 4);
     p.trim.box(x, 0.13, z, 0.16, 0.24, 0.16, 0, GREY);
   };
-  const shift = (from: number[], x: number, g: Geo) => { for (let i = from[0]; i < g.pos.length; i += 3) g.pos[i] += x; };
+  const shift = (from: number[], x: number, g: Geo) => { for (let i = from[0]; i < g.pos.length; i += 3) g.pos.view[i] += x; };
   for (const x of [HELM.x, -HELM.x]) { const a = [p.trim.pos.length]; const b = [p.paint.pos.length]; seat(0, HELM.seat, 0.27); shift(a, x, p.trim); shift(b, x, p.paint); }
   seat(0, zA + 0.44, wa * 0.92, 0.42);
   // 风挡：绕着仪表台的一整片

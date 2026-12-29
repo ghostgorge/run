@@ -1,3 +1,4 @@
+import { PHONE } from './device';
 import { BufferAttribute, BufferGeometry, Color, FrontSide, Group, type Material, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
 
 const _c = new Color();
@@ -15,13 +16,32 @@ export type RGB = readonly [number, number, number];
 const WHITE: RGB = [1, 1, 1];
 type V3 = readonly [number, number, number];
 
+/** 只往后加的数字表。普通数组每个数占 8 字节还要留扩容余量，全城的模型攒在一起时太费内存 */
+class Nums<T extends Float32Array | Uint32Array> {
+  length = 0;
+  constructor(private data: T) {}
+  push(...v: number[]) {
+    const n = this.length + v.length;
+    if (n > this.data.length) {
+      const more = new (this.data.constructor as new (n: number) => T)(Math.max(n, Math.ceil(this.data.length * 1.5)));
+      more.set(this.data);
+      this.data = more;
+    }
+    for (let i = 0; i < v.length; i++) this.data[this.length + i] = v[i];
+    this.length = n;
+  }
+  /** 已经写入的部分，和内部共用存储 */
+  get view() { return this.data.subarray(0, this.length) as T; }
+}
+const floats = () => new Nums(new Float32Array(48));
+
 /** 可增量写入的三角网格 */
 export class Geo {
-  pos: number[] = [];
-  nor: number[] = [];
-  uv: number[] = [];
-  col: number[] = [];
-  idx: number[] = [];
+  readonly pos = floats();
+  readonly nor = floats();
+  readonly uv = floats();
+  readonly col = floats();
+  readonly idx = new Nums(new Uint32Array(48));
   get count() { return this.pos.length / 3; }
 
   v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, v = 0, c: RGB = WHITE) {
@@ -122,14 +142,20 @@ export class Geo {
 
   geometry() {
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
-    g.setIndex(this.count > 65535 ? new BufferAttribute(new Uint32Array(this.idx), 1) : new BufferAttribute(new Uint16Array(this.idx), 1));
+    g.setAttribute('position', new BufferAttribute(this.pos.view.slice(), 3));
+    g.setAttribute('normal', new BufferAttribute(this.nor.view.slice(), 3));
+    g.setAttribute('uv', new BufferAttribute(this.uv.view.slice(), 2));
+    g.setAttribute('color', new BufferAttribute(this.col.view.slice(), 3));
+    g.setIndex(this.count > 65535 ? new BufferAttribute(this.idx.view.slice(), 1) : new BufferAttribute(new Uint16Array(this.idx.view), 1));
     g.computeBoundingSphere();
     return g;
   }
+}
+
+/** 手机内存紧：静态模型传给显卡以后，内存里那份就不留了 */
+export function slim(g: BufferGeometry) {
+  if (PHONE) for (const a of [g.index, ...Object.values(g.attributes)]) if (a instanceof BufferAttribute) a.onUpload(function (this: BufferAttribute) { (this as { array: unknown }).array = null; });
+  return g;
 }
 
 /** 按“材质 + 区块”归并静态几何，减少绘制次数，同时保留视锥剔除 */
@@ -159,8 +185,10 @@ export class Batcher {
       const name = k.split('|')[0];
       const mat = materials[name];
       if (!mat) throw new Error(`缺少材质 ${name}`);
-      const mesh = new Mesh(geo.geometry(), mat);
+      const mesh = new Mesh(slim(geo.geometry()), mat);
       mesh.name = k;
+      // 用不着再拼投影的话，原始数据马上可以回收，载入时的内存高峰低很多
+      if (!shade) this.map.delete(k);
       // 树叶要按贴图镂空，单独投影
       const solid = !noCast.has(name) && mat.side === FrontSide && !mat.alphaTest;
       mesh.castShadow = !noCast.has(name) && !(shade && solid);
@@ -174,7 +202,7 @@ export class Batcher {
       const pos = new Float32Array(n);
       const idx = new Uint32Array(list.reduce((a, g) => a + g.idx.length, 0));
       let v = 0; let e = 0;
-      for (const g of list) { pos.set(g.pos, v); const o = v / 3; for (let i = 0; i < g.idx.length; i++) idx[e + i] = g.idx[i] + o; v += g.pos.length; e += g.idx.length; }
+      for (const g of list) { pos.set(g.pos.view, v); const o = v / 3; const q = g.idx.view; for (let i = 0; i < q.length; i++) idx[e + i] = q[i] + o; v += g.pos.length; e += g.idx.length; }
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(pos, 3));
       g.setIndex(new BufferAttribute(idx, 1));

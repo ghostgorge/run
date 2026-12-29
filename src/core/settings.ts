@@ -1,4 +1,7 @@
-export type Quality = 'low' | 'medium' | 'high';
+import { PHONE } from './device';
+
+/** phone：手机、平板专用，不给电脑选 */
+export type Quality = 'phone' | 'low' | 'medium' | 'high';
 export interface Settings {
   quality: Quality;
   autoScale: boolean;
@@ -21,8 +24,8 @@ export interface Settings {
   /** 界面语言 */
   lang: 'zh' | 'en';
 }
-const KEY = 'run.settings.v1';
-const DEFAULTS: Settings = { quality: 'medium', autoScale: true, chosen: false, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: false, live: true, voice: true, time: 2, sky: 'clear', flow: true, amber: true, lang: typeof document !== 'undefined' && !/^zh/i.test(navigator.language) ? 'en' : 'zh' };
+const KEY = PHONE ? 'run.settings.phone.v1' : 'run.settings.v1';
+const DEFAULTS: Settings = { quality: PHONE ? 'phone' : 'medium', autoScale: true, chosen: false, volume: 0.7, mouse: 1, invertY: false, shake: true, fps: PHONE, live: !PHONE, voice: true, time: 2, sky: 'clear', flow: true, amber: true, lang: typeof document !== 'undefined' && !/^zh/i.test(navigator.language) ? 'en' : 'zh' };
 
 export const settings: Settings = { ...DEFAULTS };
 try {
@@ -34,6 +37,7 @@ try {
     }
   }
 } catch { /* 隐私模式下没有本地存储，使用默认值 */ }
+if (PHONE) settings.quality = 'phone'; else if (settings.quality === 'phone') settings.quality = 'medium';
 
 export function saveSettings() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 同上 */ }

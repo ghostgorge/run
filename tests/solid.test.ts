@@ -79,8 +79,9 @@ describe('路基与桥', () => {
     const tris = new Map<number, number[][]>();
     const id = (a: number, b: number) => (a + 4096) * 8192 + b + 4096;
     for (const [name, g] of (batch as unknown as { map: Map<string, Geo> }).map) {
-      for (let i = 0; i < g.idx.length; i += 3) {
-        const t = [0, 1, 2].flatMap((k) => g.pos.slice(g.idx[i + k] * 3, g.idx[i + k] * 3 + 3));
+      const pos = g.pos.view; const idx = g.idx.view;
+      for (let i = 0; i < idx.length; i += 3) {
+        const t = [0, 1, 2].flatMap((k) => [...pos.subarray(idx[i + k] * 3, idx[i + k] * 3 + 3)]);
         const [x0, x1] = [Math.min(t[0], t[3], t[6]), Math.max(t[0], t[3], t[6])];
         const [z0, z1] = [Math.min(t[2], t[5], t[8]), Math.max(t[2], t[5], t[8])];
         if (x1 - x0 > 120 || z1 - z0 > 120) continue;

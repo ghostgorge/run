@@ -1,8 +1,9 @@
 import {
-  BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, MeshStandardMaterial, type Texture, type Vector3,
+  BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, MeshStandardMaterial, type Texture, type Vector3, type WebGLRenderer,
 } from 'three';
 import { type Canopy, canopyIndex } from '../air/AirUnit';
-import { Batcher, type BoxCollider, type CylCollider } from '../core/geo';
+import { Batcher, slim, type BoxCollider, type CylCollider } from '../core/geo';
+import { PHONE, VIEW } from '../core/device';
 import { buildBuildings } from './buildings';
 import { buildDocks } from './docks';
 import { buildShops, findShops, type Shop } from './sprayShops';
@@ -23,6 +24,8 @@ import {
 } from './textures';
 
 export interface WorldColliders { roads: RoadColliders; boxes: BoxCollider[]; cyls: CylCollider[] }
+/** 撑起天际线和路面的材质，看得远一些；其余是小东西 */
+const BIG = /^(concrete|tile|shop|facade_|road_|asphalt|dirtPlain)/;
 const pause = () => new Promise<void>((r) => setTimeout(r, 0));
 
 export class World {
@@ -91,11 +94,13 @@ export class World {
     this.group.add(this.terrainMesh(mats.ground));
     const shade = new Group();
     this.group.add(shade);
-    this.group.add(batch.build(mats, new Set(['ground', 'asphalt', 'marking', 'sidewalk', 'dirtPlain', ...Object.keys(ROAD_SPECS).map((k) => `road_${k}`)]), shade));
+    const bulk = batch.build(mats, new Set(['ground', 'asphalt', 'marking', 'sidewalk', 'dirtPlain', ...Object.keys(ROAD_SPECS).map((k) => `road_${k}`)]), PHONE ? undefined : shade);
+    this.group.add(bulk);
+    if (PHONE) for (const m of bulk.children as Mesh[]) this.cull.push({ mesh: m, far: BIG.test(m.name) ? VIEW.big : VIEW.small });
     this.group.add(p.group);
     const close = new Group();
     this.group.add(close);
-    const dress = small.build(mats, new Set(), close);
+    const dress = small.build(mats, new Set(), PHONE ? undefined : close);
     for (const m of [...dress.children, ...close.children] as Mesh[]) this.dress.push({ mesh: m, cast: m.castShadow, only: m.parent === close, x: m.geometry.boundingSphere!.center.x, z: m.geometry.boundingSphere!.center.z, r: m.geometry.boundingSphere!.radius });
     this.group.add(dress);
     this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes, ...docks.boxes, ...spray.boxes], cyls: [...b.cyls, ...p.trees, ...docks.cyls] };
@@ -104,6 +109,12 @@ export class World {
   update(camera: Vector3, time: number, dt: number) {
     wind.value = time;
     this.propsOut.update(camera, time, dt, this.reach);
+    for (const q of this.cull) {
+      const { center, radius } = q.mesh.geometry.boundingSphere!;
+      const d = Math.hypot(camera.x - center.x, camera.z - center.z) - radius;
+      q.mesh.visible = d < q.far;
+      if (q.lod) q.mesh.geometry = q.lod[d > VIEW.coarse ? 1 : 0];
+    }
     for (const q of this.dress) {
       const d = Math.hypot(camera.x - q.x, camera.z - q.z) - q.r;
       const near = d < 45 * this.reach;
@@ -117,6 +128,8 @@ export class World {
   lampSwitch(p: Prop, on: boolean) { const i = this.lampOf.get(p); if (i !== undefined) this.night.set(i, on); }
   /** 立面小构件：远了不画 */
   private readonly dress: { mesh: Mesh; /** 自己会不会投影 */ cast: boolean; /** 只用来投影 */ only: boolean; x: number; z: number; r: number }[] = [];
+  /** 手机上按距离收起来的大块；lod 为近处、远处两份精细程度不同的模型 */
+  private readonly cull: { mesh: Mesh; far: number; lod?: [BufferGeometry, BufferGeometry] }[] = [];
   /** 细节距离的倍率 */
   reach = 1;
   grass: Grass | null = null;
@@ -128,6 +141,13 @@ export class World {
     this.group.add(this.grass.mesh);
   }
 
+  /** 手机内存紧：把贴图全部传给显卡，再清空画它们用的画布；地表总图小地图还要用，留着 */
+  release(renderer: WebGLRenderer) {
+    const all = new Set<Texture>();
+    this.group.traverse((o) => { for (const m of [(o as Mesh).material].flat()) if (m) for (const v of Object.values(m)) if ((v as Texture | null)?.isTexture) all.add(v as Texture); });
+    for (const x of all) renderer.initTexture(x);
+    for (const { image } of all) if (image instanceof HTMLCanvasElement && image !== this.groundCanvas) image.width = image.height = 0;
+  }
   setAnisotropy(n: number) { for (const t of this.textures) { t.anisotropy = n; t.needsUpdate = true; } }
 
   private materials(ground: Texture): Record<string, Material> {
@@ -193,36 +213,42 @@ export class World {
     const world = (i: number) => -WORLD_HALF + i * CELL;
     // 每 2×2 块合成一个网格；平地整块只用两个三角形
     for (let bj = 0; bj < GRID; bj += N * 2) for (let bi = 0; bi < GRID; bi += N * 2) {
-      const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = [];
       let steep = false;
-      for (let cj = bj; cj < Math.min(GRID, bj + N * 2); cj += N) for (let ci = bi; ci < Math.min(GRID, bi + N * 2); ci += N) {
-        let lo = Infinity; let hi = -Infinity;
-        for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const h = t.at(ci + i, cj + j); lo = Math.min(lo, h); hi = Math.max(hi, h); }
-        // 只有起伏明显的区块需要投影
-        if (hi - lo > 14) steep = true;
-        const step = hi - lo < 0.01 ? N : 1;
-        const m = N / step + 1;
-        let k = pos.length / 3;
-        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++, k++) {
-          const gi = ci + i * step;
-          const gj = cj + j * step;
-          pos.push(world(gi), t.at(gi, gj), world(gj));
-          const nx = (t.at(gi - 1, gj) - t.at(gi + 1, gj)) / (2 * CELL);
-          const nz = (t.at(gi, gj - 1) - t.at(gi, gj + 1)) / (2 * CELL);
-          const l = Math.hypot(nx, 1, nz);
-          nor.push(nx / l, 1 / l, nz / l);
-          uv.push(gi / GRID, 1 - gj / GRID);
-          if (i < m - 1 && j < m - 1) idx.push(k, k + m, k + 1, k + 1, k + m, k + m + 1);
+      const block = (fine: number) => {
+        const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = [];
+        for (let cj = bj; cj < Math.min(GRID, bj + N * 2); cj += N) for (let ci = bi; ci < Math.min(GRID, bi + N * 2); ci += N) {
+          let lo = Infinity; let hi = -Infinity;
+          for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const h = t.at(ci + i, cj + j); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+          // 只有起伏明显的区块需要投影
+          if (hi - lo > 14) steep = true;
+          const step = hi - lo < 0.01 ? N : fine;
+          const m = N / step + 1;
+          let k = pos.length / 3;
+          for (let j = 0; j < m; j++) for (let i = 0; i < m; i++, k++) {
+            const gi = ci + i * step;
+            const gj = cj + j * step;
+            pos.push(world(gi), t.at(gi, gj), world(gj));
+            const nx = (t.at(gi - 1, gj) - t.at(gi + 1, gj)) / (2 * CELL);
+            const nz = (t.at(gi, gj - 1) - t.at(gi, gj + 1)) / (2 * CELL);
+            const l = Math.hypot(nx, 1, nz);
+            nor.push(nx / l, 1 / l, nz / l);
+            uv.push(gi / GRID, 1 - gj / GRID);
+            if (i < m - 1 && j < m - 1) idx.push(k, k + m, k + 1, k + 1, k + m, k + m + 1);
+          }
         }
-      }
-      const g = new BufferGeometry();
-      g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-      g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
-      g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-      g.setAttribute('color', new BufferAttribute(new Float32Array(pos.length).fill(1), 3));
-      g.setIndex(idx);
-      g.computeBoundingSphere();
-      const mesh = new Mesh(g, mat);
+        const g = new BufferGeometry();
+        g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+        g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
+        g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+        g.setAttribute('color', new BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+        g.setIndex(idx);
+        g.computeBoundingSphere();
+        return slim(g);
+      };
+      const near = block(1);
+      const mesh = new Mesh(near, mat);
+      // 远处的山坡用粗一倍的网格
+      if (PHONE) this.cull.push({ mesh, far: VIEW.land, lod: [near, block(2)] });
       mesh.name = 'land';
       mesh.receiveShadow = true;
       mesh.castShadow = steep;

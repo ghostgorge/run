@@ -10,6 +10,10 @@ import { saveSettings, settings } from '../core/settings';
 import { Effects } from '../fx/Effects';
 import { Post } from '../render/Post';
 import { RearView } from '../render/RearView';
+import { PHONE } from '../core/device';
+import { landscape } from '../core/toy';
+import { Blobs } from '../fx/Blobs';
+import { mark, score, Trial } from './Trial';
 import { Glows } from '../fx/Glows';
 import { BlockView } from '../police/BlockView';
 import { BLOCK_NAME, Pursuit } from '../police/Pursuit';
@@ -60,7 +64,7 @@ import type { Suspect } from '../police/suspect';
 
 export type Mode = 'loading' | 'garage' | 'drive' | 'pause' | 'map' | 'busted' | 'result';
 const IDLE: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
-const QUALITY = { low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 0], lamps: 5, rain: 0.45 }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24, grass: [14, 120], lamps: 8, rain: 0.75 }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30, grass: [20, 150], lamps: 10, rain: 1 } } as const;
+const QUALITY = { phone: { ratio: 2, shadow: 0, far: 0, cars: 11, grass: [0, 0], lamps: 3, rain: 0.35 }, low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 0], lamps: 5, rain: 0.45 }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24, grass: [14, 120], lamps: 8, rain: 0.75 }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30, grass: [20, 150], lamps: 10, rain: 1 } } as const;
 const CHIPS: Record<string, [number, number, number]> = { bench: [0.36, 0.2, 0.1], crate: [0.42, 0.28, 0.14], bale: [0.62, 0.45, 0.16], hydrant: [0.6, 0.1, 0.06], bin: [0.12, 0.3, 0.18], cone: [0.8, 0.2, 0.05] };
 const _m = new Matrix4();
 const _v = new Vector3();
@@ -156,6 +160,10 @@ export class Game {
     this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
+    if (!PHONE) return;
+    // 手机上静态模型传给显卡后就没有备份了，显卡被系统收回只能重新载入
+    canvas.addEventListener('webglcontextlost', () => { this.manual = true; mark.clear(); this.ui.trial.lost(); });
+    addEventListener('pagehide', () => mark.clear());
   }
 
   /** 建一套界面；换语言时整套重建 */
@@ -185,6 +193,7 @@ export class Game {
       sound: (high) => this.audio.tick(high),
       lang: () => this.relang(),
       race: (on) => this.pickMode(on),
+      trial: (on) => { if (on) this.startTrial(); else this.endTrial(false); },
       restart: () => { if (this.racing.race) { this.mode = 'drive'; this.toGrid(); } },
       tuning: (on) => { this.closeup = on; this.idle = 0; },
       tuned: () => this.refit(),
@@ -236,6 +245,8 @@ export class Game {
   private get home() { return this.racing.on ? this.racing.home : this.spawns[this.spawn]; }
 
   async load() {
+    const died = PHONE ? mark.get() : null;
+    if (PHONE) mark.set('load');
     this.resetClimate();
     this.fleet.lights = this.lights;
     this.env = new Environment(this.scene, this.renderer, this.climate);
@@ -243,7 +254,7 @@ export class Game {
     await Promise.race([Promise.all(['600 40px', '700 40px'].map((f) => document.fonts.load(`${f} "Barlow Condensed"`, 'POLICE'))), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
     await this.world.build((p, l) => this.ui.progress(p, l));
     this.scene.add(this.world.group, this.fx.group);
-    this.world.setAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.world.setAnisotropy(Math.min(PHONE ? 4 : 8, this.renderer.capabilities.getMaxAnisotropy()));
     this.ui.progress(0.82, t('装上物理'));
     await new Promise((r) => setTimeout(r, 0));
     this.physics = await Physics.create();
@@ -277,6 +288,7 @@ export class Game {
     for (const b of this.bays.bays) this.world.feet.add(b.x, b.z, BAY_W + 0.6, BAY_L + 0.8, b.yaw);
     this.parked = new ParkedCars(this.physics, this.world.parked);
     this.scene.add(this.fleet.group, this.blocks.group, this.glows.mesh);
+    if (PHONE) { this.fleet.blobs = this.blobs; this.scene.add(this.blobs.mesh); }
     this.rides = new Rides(this.physics, this.scene);
     this.harbor = new Harbor(this.physics, this.rides, this.scene, this.world.barges);
     this.police();
@@ -320,6 +332,53 @@ export class Game {
     this.ui.screen('garage');
     this.last = performance.now();
     requestAnimationFrame(this.frame);
+    if (!PHONE) return;
+    this.world.release(this.renderer);
+    mark.clear();
+    if (died) this.ui.trial.died(died);
+  }
+
+  // ───────── 自动试驾 ─────────
+  private trial: Trial | null = null;
+  /** 手机上没法开车，就让车自己开一段，看看流不流畅 */
+  private startTrial() {
+    if (this.mode !== 'garage' || this.busy || this.racing.matching) return;
+    if (this.racing.on) { this.racing.on = false; this.ui.setMode(false); }
+    void landscape();
+    this.spawn = 0;
+    this.ui.showSpawn(0);
+    this.pickStars(3);
+    this.placeAt(this.home);
+    this.restock();
+    this.scale = 1;
+    this.resize();
+    this.trial = new Trial(this.car, this.traffic.graph, () => [...this.traffic.cars.map((c) => c.nowPos), ...this.pursuit.units.map((u) => u.car.pos)], () => this.recover(true));
+    this.start();
+    this.ui.showKeys(false);
+    mark.set('drive');
+  }
+  private trying(ms: number) {
+    const { trial } = this;
+    if (!trial || this.mode !== 'drive') return;
+    trial.frame(ms);
+    this.ui.trial.going(trial.left);
+    // 只看流不流畅，车别真的撞坏
+    if (this.car.damage.hp < 60) { this.car.repair(); this.broken = 0; }
+    if (trial.done) this.endTrial(true);
+  }
+  private endTrial(finished: boolean) {
+    const { trial } = this;
+    if (!trial) return;
+    this.trial = null;
+    mark.clear();
+    this.ui.trial.going(null);
+    this.toGarage();
+    if (!finished) return;
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    const k = devicePixelRatio || 1;
+    this.ui.trial.result({ ...score(trial.frames), size: [this.canvas.width, this.canvas.height], screen: [Math.round(innerWidth * k), Math.round(innerHeight * k)], scale: this.scale, gpu, software: /swiftshader|llvmpipe|software|basic render/i.test(gpu) });
   }
 
   /** 让显卡在后台并行编译所有着色器，免得开局时一个一个地卡 */
@@ -397,7 +456,7 @@ export class Game {
   };
   /** 一局结束：被捕或被击倒 */
   fail(caught: boolean) {
-    if (this.mode === 'busted' || this.mode === 'result') return;
+    if (this.mode === 'busted' || this.mode === 'result' || this.trial) return;
     this.booth.shut();
     this.jobs.busted();
     this.racing.busted();
@@ -680,7 +739,7 @@ export class Game {
   private blendTime = 1;
 
   // ───────── 暂停 / 地图 / 复位 ─────────
-  pause() { this.ui.working(this.jobs.active); this.mode = 'pause'; this.voice.silence(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
+  pause() { if (this.trial) { this.endTrial(false); return; } this.ui.working(this.jobs.active); this.mode = 'pause'; this.voice.silence(); this.wantLock = false; this.input.unlock(); this.input.held.clear(); this.ui.screen('pause'); }
   openMap() {
     this.mode = 'map';
     this.wantLock = false;
@@ -746,9 +805,9 @@ export class Game {
     this.lights.max = q.lamps;
     if (this.rain) this.rain.density = q.rain;
     if (this.grassFor !== settings.quality) { this.grassFor = settings.quality; this.world.setGrass(q.grass[0], q.grass[1]); }
-    this.world.reach = settings.quality === 'low' ? 0.5 : settings.quality === 'high' ? 1.4 : 1;
+    this.world.reach = settings.quality === 'phone' ? 0.4 : settings.quality === 'low' ? 0.5 : settings.quality === 'high' ? 1.4 : 1;
     this.post?.dispose();
-    this.post = settings.quality === 'low' ? null : new Post({ ao: true, rays: true, samples: settings.quality === 'high' ? 4 : 2 });
+    this.post = settings.quality === 'low' || settings.quality === 'phone' ? null : new Post({ ao: true, rays: true, samples: settings.quality === 'high' ? 4 : 2 });
     this.resize();
     this.sky.sync();
   }
@@ -767,10 +826,17 @@ export class Game {
     this.frameTime += ms;
     if (this.frameTime < 1000) return;
     const avg = this.frameTime / this.frames;
-    if (settings.fps) this.ui.fps(`${Math.round(1000 / avg)} FPS　${Math.round(this.renderer.getPixelRatio() * 100)}%`);
+    if (settings.fps) this.ui.fps(PHONE ? `${Math.round(1000 / avg)} FPS　${this.canvas.width}×${this.canvas.height}` : `${Math.round(1000 / avg)} FPS　${Math.round(this.renderer.getPixelRatio() * 100)}%`);
     this.frames = this.frameTime = 0;
     if (!settings.autoScale) return;
     const old = this.scale;
+    if (PHONE) {
+      // 手机上清楚比 60 帧要紧：能有 30 帧就不再降分辨率，最多降到六成
+      if (avg > 35) this.scale = Math.max(0.6, this.scale - 0.1);
+      else if (avg < 24 && this.scale < 1) this.scale = Math.min(1, this.scale + 0.05);
+      if (old !== this.scale) this.resize();
+      return;
+    }
     if (avg > 22) this.scale = Math.max(0.5, this.scale - 0.12);
     else if (avg < 17.2 && this.scale < 1) this.scale = Math.min(1, this.scale + 0.04);
     if (old !== this.scale) this.resize();
@@ -793,6 +859,7 @@ export class Game {
     const raw = now - this.last;
     this.last = now;
     if (raw > 0 && raw < 400) this.adapt(raw);
+    if (this.trial) this.trying(raw);
     this.tick(clamp(raw / 1000, 0, 0.1));
   };
 
@@ -853,6 +920,7 @@ export class Game {
     const kind = (settings.sky in WEATHER ? settings.sky : 'clear') as SkyKind;
     this.climate.set((TIMES[settings.time] ?? TIMES[2]).hour, kind);
   }
+  private readonly blobs = new Blobs();
   private exposure = 0;
   /** 曝光跟着天色走；从亮处进到暗处时慢慢适应 */
   private expose(dt: number) {
@@ -896,6 +964,8 @@ export class Game {
     const cam = this.eye;
     const { fleet, glows, pursuit, traffic } = this;
     glows.begin();
+    this.blobs.begin();
+    if (PHONE && this.mode !== 'loading' && !(this.car.hull)) this.blobs.add(this.view.pos, this.view.rot, this.car.spec.width, this.car.spec.length);
     this.lights.begin(cam.position, this.frustum.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)));
     this.sky.lights(live ? dt : 0, cam);
     if (this.mirrors) this.rear.aim(this.view.pos, this.view.rot, this.view.model.eye.y + 0.08, this.car.spec.bike ? -0.9 : -this.car.spec.length * 0.46);
@@ -923,6 +993,7 @@ export class Game {
     this.jobs.frame(this.time, this.mode !== 'garage' && this.mode !== 'loading');
     this.bays.light();
     glows.end();
+    this.blobs.end();
     this.lights.end(live ? dt : 0);
     this.blocks.update(pursuit.blocks);
   }
@@ -937,6 +1008,7 @@ export class Game {
     if (this.street.on) return PARKED;
     if (this.sinking > 0) return IDLE;
     if (this.booth.brake) return this.booth.brake;
+    if (this.trial) return this.trial.drive();
     if (this.override) return this.override;
     const i = this.input;
     return { throttle: i.throttle, brake: i.brake, steer: i.steer, handbrake: i.handbrake };

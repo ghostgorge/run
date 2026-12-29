@@ -61,7 +61,7 @@ export class Traffic {
   private tick = 0;
   private spawnTimer = 0;
 
-  constructor(private readonly physics: Physics, private readonly graph: LaneGraph) {}
+  constructor(private readonly physics: Physics, readonly graph: LaneGraph) {}
 
   // ───────── 生成与回收 ─────────
   private create(variant: VariantId, link: Link, s: number): TrafficCar {

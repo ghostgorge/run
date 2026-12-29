@@ -1,4 +1,5 @@
 import { type BufferGeometry, type Color, DynamicDrawUsage, Group, InstancedMesh, type Material, Matrix4, Quaternion, Sphere, Vector3 } from 'three';
+import { PHONE, VIEW } from '../core/device';
 import { SHADE_LAYER } from '../core/geo';
 import type { TreeType } from './foliage';
 
@@ -8,7 +9,7 @@ const UP = new Vector3(0, 1, 0);
 /** 近处换精细模型的距离、投影的距离、远处一大片的边长 */
 const NEAR = 74;
 const CAST = 235;
-const AREA = 460;
+const AREA = PHONE ? 260 : 460;
 const STRIDE = 9;
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const _p = new Vector3();
@@ -87,6 +88,7 @@ export class TreeField {
   }
 
   update(camera: Vector3) {
+    if (PHONE) for (const k of this.kinds) for (const a of k.areas) a.mesh.visible = Math.hypot(a.x - camera.x, a.z - camera.z) - a.r < VIEW.woods;
     if (Math.hypot(camera.x - this.at.x, camera.z - this.at.z) < STRIDE) return;
     this.at.copy(camera);
     for (const k of this.kinds) {

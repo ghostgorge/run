@@ -1,6 +1,8 @@
 import {
   BoxGeometry, Color, DynamicDrawUsage, Euler, Frustum, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Sphere, Vector3,
 } from 'three';
+import { PHONE } from '../core/device';
+import type { Blobs } from '../fx/Blobs';
 import type { Glows } from '../fx/Glows';
 import type { Lights } from '../fx/Lights';
 import { AIR } from '../world/air';
@@ -62,7 +64,9 @@ export class Fleet {
   private readonly camera = new Vector3();
   private readonly mats: { paint: Material; detail: Material; glass: Material; tail: Material; wheel: Material; decal: Material };
   private time = 0;
-  range = 240;
+  range = PHONE ? 170 : 240;
+  /** 手机上代替影子的暗斑 */
+  blobs: Blobs | null = null;
 
   constructor(private readonly glows: Glows) {
     this.mats = {
@@ -144,6 +148,7 @@ export class Fleet {
     const set = this.set(it.variant);
     const spec = VARIANTS[it.variant];
     _b.compose(it.pos, it.rot, _one);
+    if (seen && d < 80) this.blobs?.add(it.pos, it.rot, spec.width, spec.length);
     if (seen && set.n < set.cap) {
       const i = set.n++;
       for (const m of set.body) m.setMatrixAt(i, _b);

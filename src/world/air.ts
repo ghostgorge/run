@@ -1,4 +1,5 @@
 import { type DataTexture, ShaderChunk, ShaderLib, Vector3 } from 'three';
+import { PHONE, VIEW } from '../core/device';
 import { WORLD_HALF } from './layout';
 
 /** 画面基准（傍晚暖光）的太阳方向；烘在顶点里的明暗按它来 */
@@ -67,6 +68,8 @@ ${AIR_PARS}
   uniform float fogDensity;
   varying vec3 vFogDir;
 #endif`;
+/** 手机上雾更浓：晴天给个上限，远处的山坡还留着本色，不会糊成一片；真起雾时照常全白 */
+const HAZE = `min(1.0 - exp(-fk * fk), mix(0.76, 1.0, smoothstep(${VIEW.fog.toFixed(4)}, ${(VIEW.fog * 1.5).toFixed(4)}, fogDensity)))`;
 ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
   {
@@ -77,7 +80,7 @@ ShaderChunk.fog_fragment = /* glsl */ `
     float fs = max(dot(fv, airSun), 0.0);
     vec3 fc = mix(fogColor, fogColor * airWarm, pow(fs, 4.0));
     fc = mix(fc, fogColor * airCool, smoothstep(0.25, -0.75, dot(normalize(fv.xz + 1e-4), normalize(airSun.xz + 1e-4))));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fc * (1.0 + airT.y * 1.6), 1.0 - exp(-fk * fk));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fc * (1.0 + airT.y * 1.6), ${PHONE ? HAZE : '1.0 - exp(-fk * fk)'});
   }
 #endif`;
 

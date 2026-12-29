@@ -678,9 +678,10 @@ function decalPatch(g: Geo, f: Surf, u0: number, row: 0 | 1 | 2) {
 
 function append(to: Geo, from: Geo) { to.add(from.geometry()); }
 function mapGeo(g: Geo, f: (x: number, y: number, z: number, n: boolean) => P3) {
-  for (let i = 0; i < g.pos.length; i += 3) {
-    [g.pos[i], g.pos[i + 1], g.pos[i + 2]] = f(g.pos[i], g.pos[i + 1], g.pos[i + 2], false);
-    [g.nor[i], g.nor[i + 1], g.nor[i + 2]] = f(g.nor[i], g.nor[i + 1], g.nor[i + 2], true);
+  const pos = g.pos.view; const nor = g.nor.view;
+  for (let i = 0; i < pos.length; i += 3) {
+    [pos[i], pos[i + 1], pos[i + 2]] = f(pos[i], pos[i + 1], pos[i + 2], false);
+    [nor[i], nor[i + 1], nor[i + 2]] = f(nor[i], nor[i + 1], nor[i + 2], true);
   }
 }
 const move = (g: Geo, dx: number, dy: number, dz: number) => mapGeo(g, (x, y, z, n) => (n ? [x, y, z] : [x + dx, y + dy, z + dz]));
@@ -996,7 +997,7 @@ export interface LampSpots { head: { x: number; y: number; z: number }; tail: { 
 const spots = new Map<string, LampSpots>();
 const middle = (g: Geo[]) => {
   let x = 0; let y = 0; let z = 0; let n = 0;
-  for (const { pos } of g) for (let i = 0; i < pos.length; i += 3) if (pos[i] >= 0) { x += pos[i]; y += pos[i + 1]; z += pos[i + 2]; n++; }
+  for (const { pos: { view: pos } } of g) for (let i = 0; i < pos.length; i += 3) if (pos[i] >= 0) { x += pos[i]; y += pos[i + 1]; z += pos[i + 2]; n++; }
   return n ? { x: x / n, y: y / n, z: z / n } : null;
 };
 export function lampSpots(spec: VehicleSpec): LampSpots {

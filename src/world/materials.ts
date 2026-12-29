@@ -1,3 +1,4 @@
+import { PHONE } from '../core/device';
 import { CanvasTexture, Color, type MeshStandardMaterial, type Texture } from 'three';
 import { canvas, texture } from './textures';
 import { fbm, makeRng } from '../core/math';
@@ -65,7 +66,7 @@ const WORLD = /* glsl */ `
   vec3 wView = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
   vec3 wPos = cameraPosition + wView;`;
 
-/** 表面颗粒：近看有砂粒感和起伏，远看有深浅斑驳。gloss 为车轮磨亮的程度 */
+/** 表面颗粒：近看有砂粒感和起伏，远看有深浅斑驳。gloss 为车轮磨亮的程度。手机上只留斑驳，省掉起伏和涟漪 */
 export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: number; blotch?: number; gloss?: number; /** 积水有多少，0 为只变深不反光 */ pool?: number } = {}) {
   const { scale = 1.4, bump = 0.5, blotch = 0.3, gloss = 0, pool = 0 } = o;
   patch(m, (s) => {
@@ -89,12 +90,14 @@ export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: num
           ${WORLD}
           vec3 an = abs(normalize((vec4(vNormal, 0.0) * viewMatrix).xyz));
           vec2 gp = an.y > 0.6 ? wPos.xz : an.x > an.z ? wPos.zy : wPos.xy;
-          vec4 g1 = texture2D(uGrit, gp / ${scale.toFixed(2)});
+          ${PHONE ? '' : `vec4 g1 = texture2D(uGrit, gp / ${scale.toFixed(2)});`}
           vec4 g2 = texture2D(uGrit, gp / ${(scale * 9).toFixed(2)});
-          vec4 g3 = texture2D(uGrit, gp / 61.0);
+          ${PHONE ? `vec4 g1 = g2; vec4 g3 = g2;
+          gritN = vec3(0.0);
+          diffuseColor.rgb *= 1.0 + (g2.z - 0.5) * ${(blotch * 1.7).toFixed(2)};` : `vec4 g3 = texture2D(uGrit, gp / 61.0);
           float nearK = 1.0 / (1.0 + length(vViewPosition) * 0.07);
           gritN = vec3((g1.xy - 0.5) * ${(bump * 2).toFixed(2)} * nearK + (g2.xy - 0.5) * ${(bump * 0.7).toFixed(2)} * nearK, 0.0);
-          diffuseColor.rgb *= 1.0 + ((g2.z - 0.5) * 0.9 + (g3.z - 0.5) * 1.3) * ${blotch.toFixed(2)} + (g1.x - 0.5) * 0.5 * nearK;
+          diffuseColor.rgb *= 1.0 + ((g2.z - 0.5) * 0.9 + (g3.z - 0.5) * 1.3) * ${blotch.toFixed(2)} + (g1.x - 0.5) * 0.5 * nearK;`}
           if (airK.x > 0.01) {
             wetK = airK.x * mix(0.4, 1.0, smoothstep(0.2, 0.9, an.y));
             ${pool > 0 ? `
@@ -113,7 +116,7 @@ export function weather(m: MeshStandardMaterial, o: { scale?: number; bump?: num
         // 玻璃这类光滑面不该坑坑洼洼
         gritN *= smoothstep(0.1, 0.45, roughnessFactor);
         roughnessFactor = mix(mix(roughnessFactor, ${pool > 0 ? '0.3' : '0.62'}, wetK), 0.035, poolK);`)
-      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+      .replace('#include <normal_fragment_maps>', PHONE ? '#include <normal_fragment_maps>' : /* glsl */ `#include <normal_fragment_maps>
         {
           vec3 ax = abs(normal.y) < 0.99 ? normalize(cross(vec3(0.0, 1.0, 0.0), normal)) : vec3(1.0, 0.0, 0.0);
           normal = normalize(normal + ax * gritN.x + cross(normal, ax) * gritN.y);

@@ -7,7 +7,9 @@ import { SPAWNS, WORLD_HALF } from '../world/layout';
 import { css, h, show } from './dom';
 import { money } from '../race/store';
 import type { JobCard, OfferCard } from '../game/Jobs';
+import { TrialUi } from './TrialUi';
 import { TuneUi } from './TuneUi';
+import { PHONE } from '../core/device';
 import { RaceUi, type RaceEventsUi } from './RaceUi';
 import { drawBigMap, type Intel, LABELS, MiniMap, SIZE, toMap } from './map';
 
@@ -34,6 +36,8 @@ export interface UiEvents {
   lang(): void;
   /** 追逐 / 赛车 */
   race(on: boolean): void;
+  /** 手机上开始、结束自动试驾 */
+  trial(on: boolean): void;
   /** 比赛重新开始 */
   restart(): void;
   /** 打开或关上改装车库；买了零件、换了外观 */
@@ -144,7 +148,7 @@ export class Ui {
     this.buildPause();
     this.buildMap();
     this.buildOver();
-    this.root.append(this.garage, this.hud, this.pause, this.map, this.over, this.race.sheet, this.race.match, this.toastEl, this.fadeEl, this.loading);
+    this.root.append(this.garage, this.hud, this.pause, this.map, this.over, this.race.sheet, this.race.match, this.trial.bar, this.trial.sheet, this.toastEl, this.fadeEl, this.loading);
     this.loading.classList.add('done');
     setTimeout(() => this.loading.remove(), 600);
   }
@@ -199,7 +203,7 @@ export class Ui {
       h('div', { class: 'brand' }, 'RUN', h('div', { class: 'modes', role: 'radiogroup', 'aria-label': t('玩法') }, ...this.modes)),
       this.langButton('langs'),
       desktop && h('button', { class: 'quit', onclick: () => desktop!.quit() }, t('退出游戏')),
-      touch && h('div', { class: 'touch' }, t('目前需要键盘或手柄，手机触屏还不能开车')),
+      PHONE ? this.trial.entry : touch && h('div', { class: 'touch' }, t('目前需要键盘或手柄，手机触屏还不能开车')),
       h('section', { class: 'car' }, el.kind, el.name, el.blurb, stats, el.swatches),
       this.place, this.race.panel, this.tune.panel,
       h('div', { class: 'dock' }, tabs, this.heat, this.race.side, el.go),
@@ -207,6 +211,7 @@ export class Ui {
   }
   private when!: HTMLElement;
   private place!: HTMLElement;
+  readonly trial = new TrialUi((on) => this.on.trial(on));
   private heat!: HTMLElement;
   private modes: HTMLElement[] = [];
   /** 语言按钮：写着要换成的那种语言，两种界面都认得出来 */
@@ -601,7 +606,7 @@ export class Ui {
       h('div', { class: 'acts' }, h('h2', {}, t('暂停')), act(t('继续'), on.resume, 'main'), act(t('回到路上'), on.reset), (this.drop = act(t('放弃委托'), on.quitJob)), (this.again = act(t('重新开始比赛'), on.restart)), act(t('换车、换地点'), on.garage), desktop ? act(t('退出游戏'), () => desktop!.quit()) : null),
       h('div', {}, h('h3', {}, t('设置')), h('div', { class: 'set' },
         h('span', {}, t('语言')), this.langButton(''),
-        h('span', {}, t('画质')), seg,
+        ...(PHONE ? [] : [h('span', {}, t('画质')), seg]),
         ...row('s-full', t('全屏'), full, t('F11 也可以')),
         ...row('s-auto', t('自动调节清晰度'), check('s-auto', () => settings.autoScale, (v) => { settings.autoScale = v; }), t('卡顿时降低分辨率，还不够就换低一档画质')),
         ...row('s-vol', t('音量'), range('s-vol', 0, 1, 0.05, () => settings.volume, (v) => { settings.volume = v; })),
