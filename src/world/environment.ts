@@ -41,9 +41,11 @@ function skyMaterial() {
       const mat2 R = mat2(0.8, 0.6, -0.6, 0.8);
       float fbm(vec2 p) {
         float s = 0.0, a = 0.5;
-        for (int i = 0; i < 6; i++) { s += a * noise(p); p = R * p * 2.03 + 11.3; a *= 0.5; }
+        for (int i = 0; i < ${PHONE ? 4 : 6}; i++) { s += a * noise(p); p = R * p * 2.03 + 11.3; a *= 0.5; }
         return s;
       }
+      ${PHONE ? `// 手机上次要的几处少算几层
+      float fbm3(vec2 p) { float s = 0.0, a = 0.54; for (int i = 0; i < 3; i++) { s += a * noise(p); p = R * p * 2.03 + 11.3; a *= 0.5; } return s; }` : ''}
       // 星空：把方向切成小格，每格最多一颗
       float stars(vec3 d) {
         vec3 p = d * 130.0, i = floor(p), h = hash3(i);
@@ -89,16 +91,16 @@ function skyMaterial() {
           bright = mix(bright, uHorizon * 1.16, uGloom); dark = mix(dark, uMid * 0.66, uGloom);
           // 高处的卷云：拉长的薄丝
           vec2 hi = d.xz / (d.y + 0.3);
-          float c1 = fbm(vec2(hi.x * 0.7 + hi.y * 0.5, hi.y * 3.4 - hi.x * 1.1) + uTime * 0.0015);
+          float c1 = ${PHONE ? 'fbm3' : 'fbm'}(vec2(hi.x * 0.7 + hi.y * 0.5, hi.y * 3.4 - hi.x * 1.1) + uTime * 0.0015);
           col = mix(col, bright * 0.83, smoothstep(0.5, 0.85, c1) * 0.42 * smoothstep(0.05, 0.3, d.y) * clear);
           // 低处的积云：边缘翻卷，向阳面亮、底部灰紫；阴天连成一片
           vec2 uv = d.xz / (d.y + 0.14) * 1.05 + uTime * vec2(0.004, 0.0016) * (1.0 + uGloom);
-          vec2 q = vec2(fbm(uv * 1.7), fbm(uv * 1.7 + 7.7)) - 0.5;
+          vec2 q = ${PHONE ? 'vec2(fbm3(uv * 1.7), noise(uv * 2.9 + 7.7) * 0.9)' : 'vec2(fbm(uv * 1.7), fbm(uv * 1.7 + 7.7))'} - 0.5;
           float n = fbm(uv + q * 0.42);
           float edge = 0.535 - uCloud * 0.36;
           veil = smoothstep(edge, edge + 0.14, n);
           vec3 key = uDay > 0.5 ? uSun : uMoon;
-          float ahead = fbm(uv + key.xz * 0.16 + q * 0.42);
+          float ahead = ${PHONE ? 'fbm3' : 'fbm'}(uv + key.xz * 0.16 + q * 0.42);
           float lit = clamp((n - ahead) * 3.4 + 0.45, 0.0, 1.0);
           float body = smoothstep(edge, edge + 0.34, n);
           vec3 cloud = mix(dark, bright, lit * (1.0 - body * 0.35));
@@ -292,12 +294,14 @@ export class Environment {
   constructor(readonly scene: Scene, renderer: WebGLRenderer, private readonly climate: Climate) {
     this.sky = new Mesh(new SphereGeometry(1, 48, 24), skyMaterial());
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -10;
+    // 手机上天空最后画：被楼和山挡住的地方就不用算云了
+    this.sky.renderOrder = PHONE ? 40 : -10;
     this.studio.add(new Mesh(new SphereGeometry(50, 48, 24), this.sky.material), new Mesh(new SphereGeometry(40, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), this.studioFloor));
     this.pmrem = new PMREMGenerator(renderer);
     scene.environmentIntensity = 0.7;
 
     this.far = farMountains();
+    if (PHONE) this.far.group.traverse((o) => { if ((o as Mesh).isMesh) o.renderOrder = 30; });
     scene.add(this.sky, this.far.group);
     scene.fog = this.fog;
 

@@ -3,7 +3,9 @@ import { Group, Vector3 } from 'three';
 import { FootCamera } from '../camera/FootCamera';
 import { type Hit, scatter, trace } from '../combat/Ballistics';
 import { type WeaponId, type Weapon, WEAPONS } from '../combat/weapons';
-import { clamp, clamp01 } from '../core/math';
+import { PHONE } from '../core/device';
+import { clamp, clamp01, wrapAngle } from '../core/math';
+import { settings } from '../core/settings';
 import { GROUPS } from '../core/physics';
 import { findCover } from '../foot/cover';
 import { type Civilian, Crowd } from '../foot/Crowd';
@@ -522,7 +524,7 @@ export class Street {
     const i = g.input;
     const look = i.takeLook(dt);
     if (!live) { this.input = { ...input, x: 0, z: 0, aim: false, fire: false }; return; }
-    this.cam.look(look.x, look.y, i.usingPad && this.hot ? 0.55 : 1);
+    this.cam.look(look.x, look.y, i.usingPad && this.hot ? 0.55 : PHONE ? this.assist(dt, Math.abs(look.x) + Math.abs(look.y) > 1.5) : 1);
     const { yaw } = this.cam;
     const mx = i.moveX;
     const my = i.moveY;
@@ -621,7 +623,7 @@ export class Street {
     const { g, player } = this;
     const { ui, pursuit } = g;
     ui.health(player.hp);
-    if (!this.on) { ui.prompt(null); return; }
+    if (!this.on) { if (PHONE) this.exit(); else ui.prompt(null); return; }
     const a = player.arsenal;
     const w = player.walker;
     ui.gun(a.weapon.name, a.mag, a.spare, a.reloading > 0);
@@ -642,6 +644,37 @@ export class Street {
       if (this.nearCover && pursuit.squad.active.some((o) => o.hot || o.duty === 'fight')) { ui.prompt('Q', t('躲到掩体后')); return; }
     }
     ui.prompt(null);
+  }
+  private leave = false;
+  /** 触屏上的“下车”：车慢下来、着火、翻了才出现，平时不占地方 */
+  private exit() {
+    const { g } = this;
+    const { car, ui } = g;
+    const v = car.vel.length();
+    const over = car.up.y < 0.35;
+    const fire = car.damage.fire > 0 || car.damage.dead;
+    this.leave = !g.racing.race && !g.booth.open && (fire || v < (this.leave ? 4.5 : 2.2));
+    if (this.leave) ui.prompt('F', car.hull ? (fire ? t('跳船') : t('下船')) : over ? t('爬出来') : t('下车')); else ui.prompt(null);
+  }
+  /** 辅助瞄准：准星旁边有警察时轻轻带过去；正对着时转得慢一些 */
+  private assist(dt: number, moving: boolean) {
+    const { g, cam, player } = this;
+    if (!settings.assist || !g.input.touch.on || g.input.usingPad || !(player.raise > 0.3 || player.aiming)) return 1;
+    const eye = g.rig.camera.position;
+    let best = 0.13; let yaw = 0; let pitch = 0;
+    for (const o of g.pursuit.squad.active) {
+      const p = o.body.pos;
+      const dx = p.x - eye.x; const dy = p.y + 1.25 - 0.45 * o.body.crouch - eye.y; const dz = p.z - eye.z;
+      const flat = Math.hypot(dx, dz);
+      if (flat < 2 || flat > 55) continue;
+      const a = wrapAngle(Math.atan2(dx, dz) - cam.yaw); const b = Math.atan2(dy, flat) - cam.pitch;
+      const off = Math.hypot(a, b);
+      if (off < best) { best = off; yaw = a; pitch = b; }
+    }
+    if (best >= 0.13) return 1;
+    // 自己在拖的时候只减速，手停下来才带
+    if (!moving) { const k = 1 - Math.exp(-(g.input.fire ? 5 : 3) * dt); cam.nudge(yaw * k, pitch * k); }
+    return 0.5;
   }
   /** 小地图上的下车警察 */
   dots() { return this.g.pursuit.squad.active.map((o) => ({ x: o.pos.x, z: o.pos.z, yaw: o.body.yaw, alert: o.sees })); }

@@ -90,6 +90,11 @@ export class SprayBooth {
     this.g.audio.tick();
     this.preview();
   }
+  /** 触屏：直接点某个颜色；null 是不喷了 */
+  tap(i: number | null) {
+    if (!this.open) return;
+    if (i === null) { this.spoken = true; this.shut(); this.g.audio.tick(); } else this.pick(i - this.open.i);
+  }
   pay() {
     const { g, open } = this;
     if (!open) return;

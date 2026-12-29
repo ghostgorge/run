@@ -1,4 +1,5 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
+import { PHONE } from '../core/device';
 import { clamp, damp, wrapAngle } from '../core/math';
 import { GROUPS, type Physics, RAPIER } from '../core/physics';
 import { settings } from '../core/settings';
@@ -54,6 +55,9 @@ export class FootCamera {
     this.pitch = clamp(this.pitch - y * k * (settings.invertY ? -1 : 1), -1.15, 0.95);
   }
 
+  /** 辅助瞄准带过去的角度 */
+  nudge(yaw: number, pitch: number) { this.yaw = wrapAngle(this.yaw + yaw); this.pitch = clamp(this.pitch + pitch, -1.15, 0.95); }
+
   update(dt: number, cam: PerspectiveCamera, p: Player, pos: Vector3) {
     this.time += dt;
     const v = VIEWS[this.view];
@@ -103,7 +107,7 @@ export class FootCamera {
     cam.lookAt(cam.position.x + fx, cam.position.y + fy, cam.position.z + fz);
     this.shake = damp(this.shake, 0, 6, dt);
     if (this.shake > 0.002) { cam.rotateX(Math.sin(this.time * 51) * this.shake * 0.025); cam.rotateY(Math.sin(this.time * 43) * this.shake * 0.025); }
-    const fov = 64 - 18 * this.zoom + (w.speed > 5.4 ? 4 : 0);
+    const fov = (PHONE ? 56 - 14 * this.zoom : 64 - 18 * this.zoom) + (w.speed > 5.4 ? 4 : 0);
     cam.fov = damp(cam.fov, fov, 12, dt);
     cam.near = 0.12;
     cam.updateProjectionMatrix();

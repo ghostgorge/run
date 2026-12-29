@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import { type RimId, type VehicleId, VEHICLES, type WingId } from '../vehicle/specs';
 import type { Course } from './Course';
 import { TRACKS } from './tracks';
+import { unbase64 } from '../core/base64';
 
 /**
  * 影子：一场比赛里车的轨迹。每秒存 5 帧，位置精确到 3 厘米左右，
@@ -169,7 +170,7 @@ function series(c: Coder, count: number, data?: Int32Array) {
 const check = (d: Int32Array) => { let h = 7; for (const v of d) h = (Math.imul(h, 31) + v) | 0; return (h >>> 0) % 1000003; };
 const PREFIX = 'RUN1.';
 const to64 = (b: ArrayLike<number>) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-const from64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const from64 = (s: string) => unbase64(s);
 
 export const cleanName = (s: unknown) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 12);
 

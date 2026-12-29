@@ -4,11 +4,18 @@ import '@fontsource/barlow-condensed/latin-500.css';
 import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import './ui/style.css';
+import './ui/phone.css';
 import { Game } from './game/Game';
+import { PHONE } from './core/device';
+import { watch } from './core/frame';
 import { fitToy } from './core/toy';
+import { pan } from './ui/pan';
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
-void fitToy(document.getElementById('ui')!);
+const ui = document.getElementById('ui')!;
+watch(canvas, ui);
+if (PHONE) pan(ui);
+fitToy();
 const label = () => document.querySelector('.loading p');
 try {
   const game = new Game(canvas);

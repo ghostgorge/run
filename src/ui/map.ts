@@ -244,7 +244,8 @@ export class MiniMap {
   readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
   private zoom = 0.62;
-  constructor(private readonly base: HTMLCanvasElement, readonly w = 248, readonly h = 166) {
+  /** mark：图上记号的大小 */
+  constructor(private readonly base: HTMLCanvasElement, readonly w = 248, readonly h = 166, private readonly mark = 1) {
     const d = Math.min(2, devicePixelRatio || 1);
     this.canvas.width = w * d;
     this.canvas.height = h * d;
@@ -271,9 +272,9 @@ export class MiniMap {
       const turn = yaw + Math.PI;
       const c = Math.cos(turn) * this.zoom;
       const s = Math.sin(turn) * this.zoom;
-      drawIntel(g, intel, (px, pz) => [cx + (px - x) * c - (pz - z) * s, cy + (px - x) * s + (pz - z) * c], turn, this.zoom, 8, ([px, py]) => {
+      drawIntel(g, intel, (px, pz) => [cx + (px - x) * c - (pz - z) * s, cy + (px - x) * s + (pz - z) * c], turn, this.zoom, 8 * this.mark, ([px, py]) => {
         // 目标在小地图外面时，贴在边上指方向
-        const dx = px - cx; const dy = py - cy; const m = 12;
+        const dx = px - cx; const dy = py - cy; const m = 12 * this.mark;
         const k = Math.min(1, (this.w / 2 - m) / Math.max(1e-3, Math.abs(dx)), (dy < 0 ? cy - m : this.h - cy - m) / Math.max(1e-3, Math.abs(dy)));
         return [cx + dx * k, cy + dy * k];
       });
@@ -284,15 +285,15 @@ export class MiniMap {
     const t = Math.min((this.w / 2 - 13) / Math.max(1e-3, Math.abs(nx)), (ny < 0 ? cy - 13 : this.h - cy - 13) / Math.max(1e-3, Math.abs(ny)));
     g.fillStyle = '#14181b';
     g.beginPath();
-    g.arc(cx + nx * t, cy + ny * t, 9.5, 0, Math.PI * 2);
+    g.arc(cx + nx * t, cy + ny * t, 9.5 * this.mark, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = '#fff';
-    g.font = '600 11px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+    g.font = `600 ${11 * this.mark}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('N', cx + nx * t, cy + ny * t + 0.5);
     g.translate(cx, cy);
-    arrow(g, 10);
+    arrow(g, 10 * this.mark);
   }
 }
 

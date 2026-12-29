@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import { PHONE } from '../core/device';
 import { settings } from '../core/settings';
 import { type Clip, HEADINGS, roadIndex } from './script';
+import { unbase64 } from '../core/base64';
 
 const FILES = Object.fromEntries(Object.entries(import.meta.glob<string>('./clips/*.mp3', { eager: true, query: '?url', import: 'default' })).map(([k, v]) => [k.slice(8, -4), v]));
 
@@ -71,7 +72,7 @@ export class Player {
     if (!p) {
       const url = FILES[id];
       // 单文件版的配音直接写在代码里，自己解开，不去碰平台可能拦下的 data: 请求
-      p = url.startsWith('data:') ? Promise.resolve(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer)
+      p = url.startsWith('data:') ? Promise.resolve(unbase64(url, url.indexOf(',') + 1).buffer)
         : fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
       this.raw.set(id, p);
       void p.then((b) => { if (!b) this.raw.delete(id); });

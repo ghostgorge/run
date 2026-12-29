@@ -5,7 +5,8 @@ import { Chopper, Orbit } from '../air/Chopper';
 import { buildChopper, type ChopperModel } from '../air/model';
 import { clamp, damp, wrapAngle } from '../core/math';
 import { GROUPS, STEP_DT } from '../core/physics';
-import { settings } from '../core/settings';
+import { frame } from '../core/frame';
+import { saveSettings, settings } from '../core/settings';
 import { type Beat, Desk, type Facts } from '../news/Desk';
 import { LiveView } from '../news/LiveView';
 import { heading } from '../police/Pursuit';
@@ -97,6 +98,11 @@ export class Sky {
     const { ui } = this.g;
     if (!settings.live) { settings.live = true; this.mode = 'pip'; ui.toast(this.state === 'on' ? t('直播小窗打开') : t('新闻直播打开，直升机到场后开播')); if (this.state === 'on') this.live.cut(); } else if (!this.airing) ui.toast(t('新闻直升机还没到，2 星以上才会来'));
     else if (this.mode === 'pip') { this.mode = 'full'; this.live.cut(); ui.toast(t('直播全屏，按 N 关掉')); } else { this.mode = 'pip'; settings.live = false; this.g.voice.stop('desk'); ui.toast(t('直播关掉了，按 N 再打开')); }
+    this.sync();
+  }
+  /** 触屏上直接选：小窗、全屏，或者关掉 */
+  view(mode: 'pip' | 'full' | null) {
+    if (!mode) { settings.live = false; saveSettings(); this.mode = 'pip'; this.g.voice.stop('desk'); this.g.ui.toast(t('直播关掉了，按 N 再打开')); } else { if (mode === this.mode) return; this.mode = mode; this.live.cut(); }
     this.sync();
   }
   sync() { this.g.ui.live(this.airing ? this.mode : null); if (!settings.live || !settings.voice) this.g.voice.stop('desk'); }
@@ -214,7 +220,7 @@ export class Sky {
       const me = g.street.on ? _p.lerpVectors(g.street.player.walker.prev, g.street.player.pos, alpha) : _p.copy(g.view.pos);
       this.point(this.press, me);
       // 小窗里抬高一点取景，标题不挡人
-      this.live.camera.aspect = this.full ? innerWidth / innerHeight : 16 / 9;
+      this.live.camera.aspect = this.full ? frame.w / frame.h : 16 / 9;
       if (this.state === 'on') this.live.frame(dt, this.eye.setY(this.eye.y - 0.3), me, g.me.vel, this.onCam, this.full ? (g.me.onFoot ? 0.62 : 1) : g.me.onFoot ? 0.5 : 0.72);
     }
     if (this.airing) {
@@ -300,7 +306,7 @@ export class Sky {
   paint(r: WebGLRenderer) {
     if (!this.inset) return;
     const { g } = this;
-    if (this.live.due(settings.quality === 'high' ? 2 : settings.quality === 'low' ? 6 : 3)) {
+    if (settings.quality === 'phone' ? this.live.dueIn([8, 11, 15][settings.tier] ?? 11) : this.live.due(settings.quality === 'high' ? 2 : settings.quality === 'low' ? 6 : 3)) {
       const back = g.outside();
       this.live.shoot(r, g.scene, [g.world.grass?.mesh]);
       back();

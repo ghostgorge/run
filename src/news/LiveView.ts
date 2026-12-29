@@ -1,6 +1,20 @@
-import { HalfFloatType, LinearFilter, Matrix4, Mesh, NoBlending, type Object3D, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three';
+import { HalfFloatType, LinearFilter, Matrix4, Mesh, NoBlending, type Object3D, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, SRGBColorSpace, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three';
+import { PHONE } from '../core/device';
+import { frame } from '../core/frame';
 import { clamp, damp } from '../core/math';
 
+/** 手机上小窗只有两三百像素宽，画那么大就够了 */
+const [RW, RH] = PHONE ? [336, 189] : [512, 288];
+/**
+ * 让小图按“直接画到屏幕上”的方式着色：和主画面共用同一套着色器。
+ * 否则 three 会给小图另编一套，开播那一下要当场编译四十多个，手机上会僵住好一会儿。
+ */
+function asScreen(t: WebGLRenderTarget) {
+  (t as { isXRRenderTarget?: boolean }).isXRRenderTarget = true;
+  t.texture.colorSpace = SRGBColorSpace;
+  t.texture.internalFormat = 'RGBA8';
+  return t;
+}
 const _vp = new Matrix4();
 const _a = new Vector3();
 const _b = new Vector3();
@@ -8,7 +22,7 @@ const _b = new Vector3();
 /** 新闻直升机的摄影机：长焦跟拍，带一点手持的晃动，隔几帧画一张小图贴到屏幕角上 */
 export class LiveView {
   readonly camera = new PerspectiveCamera(12, 16 / 9, 2, 1400);
-  private readonly target = new WebGLRenderTarget(512, 288, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, samples: 2 });
+  readonly target = PHONE ? asScreen(new WebGLRenderTarget(RW, RH, { samples: 2 })) : new WebGLRenderTarget(RW, RH, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, samples: 2 });
   private readonly aim = new Vector3();
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly stage = new Scene();
@@ -30,7 +44,7 @@ export class LiveView {
       fragmentShader: `uniform sampler2D tMap; uniform float uTime, uLost; varying vec2 vUv;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         void main() {
-          vec2 px = vec2(1.0 / 512.0, 1.0 / 288.0);
+          vec2 px = vec2(1.0 / ${RW}.0, 1.0 / ${RH}.0);
           vec2 uv = vUv;
           // 信号不稳时有几行错位
           uv.x += uLost * step(0.86, hash(vec2(floor(uv.y * 46.0), floor(uTime * 11.0)))) * 0.03;
@@ -38,10 +52,10 @@ export class LiveView {
           vec3 av = (texture2D(tMap, uv + vec2(px.x, 0.0)).rgb + texture2D(tMap, uv - vec2(px.x, 0.0)).rgb + texture2D(tMap, uv + vec2(0.0, px.y)).rgb + texture2D(tMap, uv - vec2(0.0, px.y)).rgb) * 0.25;
           c = max(c + (c - av) * 0.45, 0.0) * 1.06;
           gl_FragColor = vec4(c, 1.0);
-          #include <tonemapping_fragment>
+          ${PHONE ? '' : '#include <tonemapping_fragment>'}
           float y = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           gl_FragColor.rgb = mix(vec3(y), gl_FragColor.rgb, 1.12);
-          #include <colorspace_fragment>
+          ${PHONE ? '' : '#include <colorspace_fragment>'}
           gl_FragColor.rgb += (hash(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) * 0.03;
         }`,
     }));
@@ -79,6 +93,9 @@ export class LiveView {
   }
   /** 本帧要不要重画小图 */
   due(every: number) { return this.n++ % every === 0; }
+  private shotAt = -1;
+  /** 手机上按时间算：每秒画几次，和帧率无关 */
+  dueIn(rate: number) { if (this.t - this.shotAt < 1 / rate && this.t >= this.shotAt) return false; this.shotAt = this.t; return true; }
   shoot(r: WebGLRenderer, scene: Scene, hide: readonly (Object3D | null | undefined)[]) {
     const was = hide.map((o) => o?.visible);
     hide.forEach((o) => { if (o) o.visible = false; });
@@ -99,7 +116,7 @@ export class LiveView {
     r.getViewport(this.was);
     const auto = r.autoClear;
     r.autoClear = false;
-    const y = innerHeight - box.y - box.h;
+    const y = frame.h - box.y - box.h;
     r.setViewport(box.x, y, box.w, box.h);
     r.setScissor(box.x, y, box.w, box.h);
     r.setScissorTest(true);

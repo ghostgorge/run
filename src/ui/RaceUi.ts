@@ -1,6 +1,6 @@
 import { settings } from '../core/settings';
 import { t } from '../core/lang';
-import { TOY } from '../core/toy';
+import { TOY } from '../core/device';
 import { addFriend, cleanName, dropFriend, encode, friends, type Ghost, mine } from '../race/ghost';
 import type { Entry } from '../race/Racer';
 import { EIGHT } from '../race/rivals';
@@ -75,7 +75,7 @@ export class RaceUi {
     this.panel = h('section', { class: 'place tracks', hidden: true }, h('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('比赛类型') }, ...this.tabs), h('div', { class: 'map' }, this.canvas), this.list, this.hint, this.ghosts, ...extras.filter((e) => e !== null));
     const police = h('input', { type: 'checkbox', id: 'r-police', checked: save.police });
     police.addEventListener('change', () => { save.police = police.checked; keep(); on.sound(); });
-    this.side = h('div', { class: 'heat', hidden: true }, h('b', {}, t('车手积分')), this.rating, this.purse, (this.police = h('label', { for: 'r-police' }, police, t('警察会来抓人'))));
+    this.side = h('div', { class: 'heat score', hidden: true }, h('b', {}, t('车手积分')), this.rating, this.purse, (this.police = h('label', { for: 'r-police' }, police, t('警察会来抓人'))));
     this.hud.append(h('div', { class: 'pos' }, this.place, this.of), h('div', { class: 'info' }, this.lap, this.clock), this.rows);
     this.nitro.append(h('kbd', {}, 'Shift'), h('div', {}, this.bar), h('span', {}, t('氮气')));
   }
@@ -288,7 +288,7 @@ export class RaceUi {
     this.sheet.setAttribute('aria-label', t('成绩'));
     this.sheet.replaceChildren(h('div', { class: 'result' }, h('h2', {}, title), h('p', { class: 'sub' }, note), list,
       h('p', { class: 'gain' }, gain === null ? '' : t('积分 {0}（{1}）', save.rating, (gain >= 0 ? '+' : '') + gain), extra ? h('b', {}, extra) : null),
-      h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => this.on.again() }, t('再来一次'), h('kbd', {}, 'Enter')), taped && h('button', { onclick: () => this.copy({ ...taped, name: save.name }) }, t('复制这次的影子')), h('button', { onclick: () => this.on.garage() }, t('换车、换赛道')))));
+      h('div', { class: 'acts' }, h('button', { class: 'main', onclick: () => this.on.again() }, t('再来一次'), h('kbd', {}, 'Enter')), !TOY && taped && h('button', { onclick: () => this.copy({ ...taped, name: save.name }) }, t('复制这次的影子')), h('button', { onclick: () => this.on.garage() }, t('换车、换赛道')))));
     show(this.sheet, true);
   }
   closeResults() { show(this.sheet, false); }

@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { PHONE } from '../core/device';
 import { clamp, damp, dampAngle, lerp, smoothstep, wrapAngle } from '../core/math';
 import { GROUPS, type Physics, RAPIER } from '../core/physics';
 import { settings } from '../core/settings';
@@ -16,6 +17,12 @@ const _b = new Vector3();
 const _q = new Quaternion();
 const _z = new Vector3(0, 0, 1);
 const _flip = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
+
+/**
+ * 手机屏幕又扁又宽：视角收窄一些、镜头退远一些，车占的地方小、前面的路看得多，两边也不会拉变形。
+ * 三档远近：系数乘车长。
+ */
+const REACH = [1.42, 1.78, 2.2];
 
 export class CameraRig {
   readonly camera = new PerspectiveCamera(62, 1, 0.3, 4000);
@@ -64,6 +71,8 @@ export class CameraRig {
     this.cineTime = 0;
     this.air.set(0, -1e4, 0);
   }
+  /** 手指还按着在看：先别自动转回去 */
+  hold() { this.idle = 0; }
   bump(strength: number) { if (settings.shake) this.shake = Math.min(1, this.shake + strength); }
 
   look(x: number, y: number) {
@@ -82,9 +91,10 @@ export class CameraRig {
     const speed = Math.abs(car.speed);
     const fast = smoothstep(8, 70, speed);
     // 不动鼠标一会儿后，镜头自动回到车后
-    if (this.idle > 1.1 && speed > 3) {
-      this.lookYaw = dampAngle(this.lookYaw, 0, 3, dt);
-      this.lookPitch = damp(this.lookPitch, 0, 3, dt);
+    if (this.idle > (PHONE ? 0.45 : 1.1) && speed > 3) {
+      const back = PHONE ? 4.5 : 3;
+      this.lookYaw = dampAngle(this.lookYaw, 0, back, dt);
+      this.lookPitch = damp(this.lookPitch, 0, back, dt);
     }
     this.back = lookBack ? 1 : 0;
     const spec = car.spec;
@@ -102,11 +112,11 @@ export class CameraRig {
       const slide = car.speed > 4 ? clamp(car.sideslip, -0.7, 0.7) * 0.55 : 0;
       this.yaw = dampAngle(this.yaw, heading + slide, lerp(5.2, 7.5, fast), dt);
       this.height = damp(this.height, pos.y, 14, dt);
-      const base = (far ? 1.75 : 1.22) * spec.length * (spec.bike ? 1.75 : spec.boat ? 0.92 : 1) + (far ? 1.6 : 0.6);
+      const base = (PHONE ? (REACH[settings.reach] ?? REACH[1]) * (far ? 1.45 : 1) : far ? 1.75 : 1.22) * spec.length * (spec.bike ? 1.75 : spec.boat ? 0.92 : 1) + (far ? 1.6 : 0.6);
       this.boom = damp(this.boom, clamp(car.longAccel * 0.035, -0.5, 0.75), 4, dt);
       const want = base + this.boom + fast * 0.9;
       const yaw = this.yaw + this.lookYaw + this.back * Math.PI;
-      const pitch = (far ? 0.25 : 0.19) + this.lookPitch;
+      const pitch = (far ? 0.25 : 0.19) + (PHONE ? 0.02 : 0) + this.lookPitch;
       const eye = spec.boat ? (far ? 2 : 1.55) : spec.height * (far ? 0.95 : 0.86);
       const head = _a.set(pos.x, this.height + eye, pos.z);
       const cp = Math.cos(pitch);
@@ -118,7 +128,9 @@ export class CameraRig {
       if (spec.boat) cam.position.y = Math.max(cam.position.y, WATER_Y + 0.5);
       cam.up.set(0, 1, 0);
       cam.lookAt(head.addScaledVector(dir, -4));
-      fov = lerp(60, 78, fast);
+      // 车往上挪一点，别被底下的车速和按键挡住
+      if (PHONE) cam.rotateX(-0.055);
+      fov = PHONE ? lerp(52, 68, fast) : lerp(60, 78, fast);
     } else if (this.view === 'inside' || this.view === 'hood') {
       if (this.view === 'inside') { _a.copy(model.eye); if (spec.bike) _a.applyAxisAngle(_z, car.lean); }
       else _a.set(0, spec.bike ? 1.24 : spec.boat ? 1.35 : spec.height * 0.66 + (spec.height > 1.7 ? 0.24 : 0.34), spec.bike ? 0.6 : spec.boat ? spec.length * 0.16 : spec.length * 0.2);
@@ -128,7 +140,7 @@ export class CameraRig {
       _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.lookYaw + this.back * Math.PI));
       _q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -this.lookPitch - (this.view === 'inside' ? (spec.bike ? 0.26 : spec.boat ? 0.18 : 0.07) : 0.03)));
       cam.quaternion.copy(_q);
-      fov = lerp(this.view === 'inside' ? (spec.bike || spec.boat ? 74 : 68) : 64, 82, fast);
+      fov = lerp(this.view === 'inside' ? (spec.bike || spec.boat ? 74 : 68) : 64, 82, fast) - (PHONE ? 9 : 0);
       near = 0.06;
     } else if (this.view === 'cinema') {
       this.cinema(dt, car, pos);

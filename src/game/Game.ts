@@ -1,5 +1,5 @@
 import { t } from '../core/lang';
-import { ACESFilmicToneMapping, Frustum, Matrix4, PCFShadowMap, type PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, Frustum, type InstancedMesh, Matrix4, type Mesh, PCFShadowMap, type PerspectiveCamera, Quaternion, Scene, type SkinnedMesh, type Sprite, Vector3, WebGLRenderer } from 'three';
 import { LaneGraph } from '../ai/LaneGraph';
 import { CameraRig } from '../camera/CameraRig';
 import { GameAudio } from '../core/audio';
@@ -11,6 +11,7 @@ import { Effects } from '../fx/Effects';
 import { Post } from '../render/Post';
 import { RearView } from '../render/RearView';
 import { PHONE } from '../core/device';
+import { frame } from '../core/frame';
 import { landscape } from '../core/toy';
 import { Blobs } from '../fx/Blobs';
 import { mark, score, Trial } from './Trial';
@@ -19,7 +20,9 @@ import { BlockView } from '../police/BlockView';
 import { BLOCK_NAME, Pursuit } from '../police/Pursuit';
 import { RESPONSE } from '../police/response';
 import { Traffic } from '../traffic/Traffic';
+import { show } from '../ui/dom';
 import { drawBaseMap, type Intel, toMap } from '../ui/map';
+import type { TouchUi } from '../ui/TouchUi';
 import { Lights } from '../fx/Lights';
 import { Rain } from '../fx/Rain';
 import { COND, seenInDark } from '../core/conditions';
@@ -33,6 +36,8 @@ import { caption, type Cue, URGENT } from '../voice/script';
 import { dashInfo } from '../vehicle/cockpit';
 import { EIGHT } from '../race/rivals';
 import { keep, money, save } from '../race/store';
+import { policeboat, speedboat } from '../vehicle/boats';
+import { createVehicleModel } from '../vehicle/models';
 import { VEHICLES, type VehicleSpec } from '../vehicle/specs';
 import { tuned } from '../vehicle/tuning';
 import type { DriveInput, VehiclePhysics } from '../vehicle/VehiclePhysics';
@@ -64,6 +69,8 @@ import type { Suspect } from '../police/suspect';
 
 export type Mode = 'loading' | 'garage' | 'drive' | 'pause' | 'map' | 'busted' | 'result';
 const IDLE: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+/** 手机画面三档：流畅、均衡、清晰。倍率上限与下限、多慢就降（毫秒）、多快才升 */
+const TIER = { ratio: [1.3, 1.6, 2], floor: [1, 1.15, 1.3], slow: [22.5, 23.5, 34], fast: [17.6, 17.6, 24], reach: [0.32, 0.4, 0.46] };
 const QUALITY = { phone: { ratio: 2, shadow: 0, far: 0, cars: 11, grass: [0, 0], lamps: 3, rain: 0.35 }, low: { ratio: 1, shadow: 1024, far: 200, cars: 16, grass: [0, 0], lamps: 5, rain: 0.45 }, medium: { ratio: 1.5, shadow: 2048, far: 360, cars: 24, grass: [14, 120], lamps: 8, rain: 0.75 }, high: { ratio: 2, shadow: 3072, far: 460, cars: 30, grass: [20, 150], lamps: 10, rain: 1 } } as const;
 const CHIPS: Record<string, [number, number, number]> = { bench: [0.36, 0.2, 0.1], crate: [0.42, 0.28, 0.14], bale: [0.62, 0.45, 0.16], hydrant: [0.6, 0.1, 0.06], bin: [0.12, 0.3, 0.18], cone: [0.8, 0.2, 0.05] };
 const _m = new Matrix4();
@@ -143,6 +150,9 @@ export class Game {
   private scale = 1;
   private frames = 0;
   private frameTime = 0;
+  private tier = -1;
+  /** 上次降分辨率以后稳了几秒 */
+  private calm = 0;
   private strain = 0;
   /** 自动化测试可以直接写入操作 */
   override: DriveInput | null = null;
@@ -197,6 +207,9 @@ export class Game {
       restart: () => { if (this.racing.race) { this.mode = 'drive'; this.toGrid(); } },
       tuning: (on) => { this.closeup = on; this.idle = 0; },
       tuned: () => this.refit(),
+      press: (a) => this.input.press(a),
+      can: (i) => this.booth.tap(i),
+      air: (mode) => { this.audio.tick(mode === 'full'); this.sky.view(mode); },
     }, {
       track: (id) => { if (this.racing.choose(id) && this.racing.on) this.cut(() => { this.placeAt(this.home); this.restock(); }); },
       foe: (id) => this.racing.challenge(id),
@@ -207,7 +220,7 @@ export class Game {
       again: () => this.toGrid(),
       garage: () => this.toGarage(),
       sound: (high) => this.audio.tick(high),
-    });
+    }, this.input);
   }
   private base!: HTMLCanvasElement;
   /** 换界面语言：重建界面，恢复到眼下的画面 */
@@ -381,6 +394,68 @@ export class Game {
     this.ui.trial.result({ ...score(trial.frames), size: [this.canvas.width, this.canvas.height], screen: [Math.round(innerWidth * k), Math.round(innerHeight * k)], scale: this.scale, gpu, software: /swiftshader|llvmpipe|software|basic render/i.test(gpu) });
   }
 
+  /**
+   * 手机：载入时把每样东西都真画一遍（只画两个像素）。
+   * 模型、贴图、着色器都先交给显卡，开车时就不会边开边传、一下一下地卡。
+   */
+  private async prewarm() {
+    const { renderer: r, scene, rig, world } = this;
+    // 车内视角的内饰也先造好
+    const cabin = this.view.model.enter?.();
+    if (cabin) cabin.group.visible = false;
+    // 路边的摩托、岸边的船平时靠近了才造，这里先各造一份
+    const extra = [speedboat, policeboat, ...VEHICLES.filter((v) => v.bike)].map((s) => createVehicleModel(s, 0xffffff).root);
+    scene.add(...extra);
+    const undo: (() => void)[] = [];
+    const list: Mesh[] = [];
+    scene.traverse((o) => {
+      const { visible, frustumCulled } = o;
+      const { mask } = o.layers;
+      const m = o as InstancedMesh;
+      const count = m.isInstancedMesh ? m.count : 0;
+      undo.push(() => { o.visible = visible; o.frustumCulled = frustumCulled; o.layers.mask = mask; if (m.isInstancedMesh) m.count = count; });
+      o.visible = true;
+      if (!(o as Mesh).isMesh && !(o as Sprite).isSprite) return;
+      o.frustumCulled = false;
+      if (m.isInstancedMesh && !m.count) m.count = 1;
+      o.layers.set(30);
+      list.push(o as Mesh);
+    });
+    const cam = rig.camera;
+    const draw = (some: Mesh[]) => {
+      for (const o of some) o.layers.set(0);
+      r.setViewport(0, 0, 2, 2);
+      r.render(scene, cam);
+      for (const o of some) o.layers.set(30);
+    };
+    const pause = () => new Promise((ok) => requestAnimationFrame(ok));
+    try {
+      const step = 28;
+      for (let i = 0; i < list.length; i += step) { draw(list.slice(i, i + step)); this.ui.progress(0.95 + (0.045 * i) / list.length, t('编译画面')); await pause(); }
+      const swap = [...world.spares()];
+      for (let i = 0; i < swap.length; i += step) {
+        const some = swap.slice(i, i + step);
+        const old = some.map(([m]) => m.geometry);
+        // 同一块地有远近两份，分两次画
+        for (const k of [0, 1]) { const half = some.filter((_, j) => j % 2 === k); for (const [m, g] of half) m.geometry = g; draw(half.map(([m]) => m)); }
+        some.forEach(([m], j) => { m.geometry = old[j]; });
+        await pause();
+      }
+      // 直播小窗画在另一块画布上，每种材质也先过一遍
+      const kinds = new Map<string, Mesh>();
+      for (const m of list) if (!Array.isArray(m.material)) kinds.set(`${m.material.uuid}|${(m as InstancedMesh).isInstancedMesh}|${(m as SkinnedMesh).isSkinnedMesh}|${Object.keys(m.geometry.attributes).join()}`, m);
+      const { live } = this.sky;
+      r.setRenderTarget(live.target);
+      draw([...kinds.values()]);
+      r.setRenderTarget(null);
+      live.paste(r, { x: 0, y: 0, w: 2, h: 2 }, 0);
+    } finally {
+      for (const f of undo) f();
+      // 只拿出场景，不主动清材质，着色器才会留着
+      for (const o of extra) o.removeFromParent();
+      this.resize();
+    }
+  }
   /** 让显卡在后台并行编译所有着色器，免得开局时一个一个地卡 */
   private async compile() {
     const { renderer: r, scene, rig } = this;
@@ -389,6 +464,7 @@ export class Game {
     const done = r.extensions.has('KHR_parallel_shader_compile') ? r.compileAsync(scene, rig.camera) : r.compile(scene, rig.camera);
     r.setRenderTarget(null);
     await Promise.race([done, new Promise((ok) => setTimeout(ok, 12000))]);
+    if (PHONE) await this.prewarm();
   }
 
   // ───────── 车流与警方 ─────────
@@ -676,6 +752,7 @@ export class Game {
     this.audio.start();
     void this.voice.preload();
     this.audio.tick(true);
+    void landscape();
     if (this.racing.on) { this.racing.match(); return; }
     this.blendFrom(1.25);
     this.rig.camera.clearViewOffset();
@@ -800,22 +877,22 @@ export class Game {
   private applySettings() {
     const q = QUALITY[settings.quality];
     this.env.setShadowQuality(q.shadow, q.far);
-    if (!settings.autoScale) this.scale = 1;
+    if (!settings.autoScale || this.tier !== settings.tier) this.scale = 1;
+    this.tier = settings.tier;
     this.cars = q.cars;
     this.lights.max = q.lamps;
     if (this.rain) this.rain.density = q.rain;
     if (this.grassFor !== settings.quality) { this.grassFor = settings.quality; this.world.setGrass(q.grass[0], q.grass[1]); }
-    this.world.reach = settings.quality === 'phone' ? 0.4 : settings.quality === 'low' ? 0.5 : settings.quality === 'high' ? 1.4 : 1;
+    this.world.reach = settings.quality === 'phone' ? TIER.reach[settings.tier] : settings.quality === 'low' ? 0.5 : settings.quality === 'high' ? 1.4 : 1;
     this.post?.dispose();
     this.post = settings.quality === 'low' || settings.quality === 'phone' ? null : new Post({ ao: true, rays: true, samples: settings.quality === 'high' ? 4 : 2 });
     this.resize();
     this.sky.sync();
   }
   private resize() {
-    const w = innerWidth;
-    const h = innerHeight;
+    const { w, h } = frame;
     const q = QUALITY[settings.quality];
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.ratio) * this.scale);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, PHONE ? TIER.ratio[settings.tier] : q.ratio) * this.scale);
     this.renderer.setSize(w, h, false);
     this.ui.layout();
     if (this.rig) { this.rig.camera.aspect = w / h; this.rig.camera.updateProjectionMatrix(); }
@@ -831,9 +908,11 @@ export class Game {
     if (!settings.autoScale) return;
     const old = this.scale;
     if (PHONE) {
-      // 手机上清楚比 60 帧要紧：能有 30 帧就不再降分辨率，最多降到六成
-      if (avg > 35) this.scale = Math.max(0.6, this.scale - 0.1);
-      else if (avg < 24 && this.scale < 1) this.scale = Math.min(1, this.scale + 0.05);
+      // “清晰”有 30 帧就不再降分辨率；另外两档以跟手为先，尽量守住 45 帧
+      const top = Math.min(devicePixelRatio || 1, TIER.ratio[settings.tier]);
+      const floor = Math.min(1, TIER.floor[settings.tier] / top);
+      this.calm++;
+      if (avg > TIER.slow[settings.tier]) { this.scale = Math.max(floor, this.scale - (avg > 33 ? 0.12 : 0.06)); this.calm = 0; } else if (avg < TIER.fast[settings.tier] && this.scale < 1 && this.calm > 12) this.scale = Math.min(1, this.scale + 0.04);
       if (old !== this.scale) this.resize();
       return;
     }
@@ -1138,6 +1217,7 @@ export class Game {
 
   private driveCamera(dt: number) {
     const look = this.input.takeLook(dt);
+    if (this.ui.pads?.looking) this.rig.hold();
     this.rig.look(look.x, look.y);
     this.rig.update(dt, this.car, this.view.model, this.view.pos, this.view.rot, this.input.lookBack);
     if (this.booth.open) { this.outside(); this.booth.camera(this.time); }
@@ -1179,8 +1259,11 @@ export class Game {
     c.fov = 40;
     c.near = 0.2;
     // 主体让开左侧文字
-    const wide = innerWidth > 1080;
-    c.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * 0.02 : 0, wide ? innerHeight * 0.03 : innerHeight * 0.1, innerWidth, innerHeight);
+    const { w, h } = frame;
+    const wide = frame.uw > 1080;
+    // 手机上：车在正中偏上，下面一排按钮不挡它
+    if (PHONE) c.setViewOffset(w, h, 0, h * (frame.uw < 640 ? 0.1 : 0.07), w, h);
+    else c.setViewOffset(w, h, wide ? -w * 0.02 : 0, wide ? h * 0.03 : h * 0.1, w, h);
     c.updateProjectionMatrix();
     this.view.model.cabin.visible = this.view.model.under.visible = true;
     if (this.view.model.cockpit) this.view.model.cockpit.group.visible = false;
@@ -1264,11 +1347,22 @@ export class Game {
   }
   private listen = 0;
 
+  /** 触屏按键跟着眼下的情况换 */
+  private pads(pads: TouchUi) {
+    const { street, racing, car } = this;
+    const p = street.player;
+    show(pads.root, !this.trial);
+    pads.sync({
+      walk: street.on, boat: !!car.hull, nitro: !street.on && (racing.race ? true : racing.armed), race: !!racing.race, siren: !street.on && !!this.ride.view.model.beacon, lit: !!this.view.lit,
+      live: this.sky.airing, aiming: street.on && this.input.touch.aim, paint: !!this.booth.open, cover: street.on && !!p.cover, crouched: street.on && p.crouched,
+    });
+  }
   private hud(dt: number) {
     const { car, ui } = this;
     const { pos, vel, fwd } = this.me;
     const walk = this.street.on;
     this.street.hud(dt);
+    if (ui.pads) this.pads(ui.pads);
     if (!walk) this.driven += car.vel.length() * dt;
     if (this.driven > 260) ui.showKeys(false);
     const gear = car.reversing ? 'R' : car.kmh < 1 && car.throttle < 0.05 ? 'N' : car.hull ? 'D' : String(car.gear);

@@ -1,25 +1,48 @@
-/** B 站 Toy 平台版（npm run build:toy）为 true，其余版本为 false */
-declare const __TOY__: boolean;
-export const TOY = typeof __TOY__ !== 'undefined' && __TOY__;
+import { PHONE, TOY } from './device';
+import { setSafe } from './frame';
 
-interface Container { safeArea?: { top: number; right: number; bottom: number; left: number } }
-interface ToySdk { isSupport(name: string): Promise<boolean>; onContainerChange(fn: (s: Container) => void): () => void; getContainerState(): Promise<Container>; setContainerMode(o: { orientation: 'landscape' | 'portrait' | 'auto'; immersive?: boolean }): Promise<unknown> }
+export { TOY };
 
-/** 在 B 站 App 里，页面顶部有平台自己的按钮：按 SDK 报的安全区把界面让开。网页端没有这项能力，保持原样 */
-export async function fitToy(ui: HTMLElement) {
-  const sdk = (globalThis as { toy?: ToySdk }).toy;
-  if (!TOY || !sdk) return;
-  try {
-    if (!(await sdk.isSupport('onContainerChange'))) return;
-    const apply = ({ safeArea: a }: Container) => { if (a) ui.style.inset = [a.top, a.right, a.bottom, a.left].map((v) => `${Math.max(0, Number(v) || 0)}px`).join(' '); };
-    sdk.onContainerChange(apply);
-    apply(await sdk.getContainerState());
-  } catch { /* 旧版 App 或网页端 */ }
+interface Container { safeArea?: { top?: number; right?: number; bottom?: number; left?: number }; immersive?: boolean; orientation?: string }
+interface ToySdk { isSupport?(name: string): Promise<boolean>; onContainerChange?(fn: (s: Container) => void): (() => void) | void; getContainerState?(): Promise<Container>; setContainerMode?(o: { orientation?: 'landscape' | 'portrait' | 'auto'; immersive?: boolean }): Promise<unknown> }
+const sdk = () => (globalThis as { toy?: ToySdk }).toy;
+
+/** 平台报的容器状态：安全区变了就重新排版 */
+const use = (s: Container | null | undefined) => {
+  const a = s?.safeArea;
+  // 没有沉浸、上面也没有东西要让：平台已经把内容整个放在按钮下面了
+  if (a) setSafe(a, s.immersive === false && !(Number(a.top) > 0));
+};
+
+/** 创作者后台的手机预览：外壳画了状态栏和胶囊，但 SDK 不报容器状态 */
+function preview() {
+  const q = new URLSearchParams(location.search);
+  if (PHONE && q.get('preview') === '1' && q.get('mobile') === '1' && innerHeight / innerWidth >= 1.8) setSafe({ top: 88 });
 }
 
-/** 在 B 站 App 里请它转成横屏；别处什么也不做 */
+function connect() {
+  const toy = sdk();
+  if (!toy) return;
+  try { toy.onContainerChange?.(use); } catch { /* 网页端没有这项能力 */ }
+  try { toy.getContainerState?.().then(use, () => undefined); } catch { /* 同上 */ }
+  void landscape();
+}
+
+/** 接上 B 站的 SDK：App 里靠它知道安全区。SDK 没加载到或者不在 App 里，页面照常可用 */
+export function fitToy() {
+  if (!TOY) return;
+  preview();
+  if (sdk()) { connect(); return; }
+  document.querySelector('script[src*="toy-sdk"]')?.addEventListener('load', connect, { once: true });
+}
+
+/** 在 B 站 App 里请它转成横屏；不成功也没关系，画面会自己转过来 */
 export async function landscape() {
-  const sdk = (globalThis as { toy?: ToySdk }).toy;
-  if (!TOY || !sdk) return;
-  try { if (await sdk.isSupport('setContainerMode')) await sdk.setContainerMode({ orientation: 'landscape', immersive: true }); } catch { /* 旧版 App 或网页端 */ }
+  const toy = sdk();
+  if (!TOY || !PHONE || !toy?.setContainerMode) return;
+  try {
+    if (toy.isSupport && !(await toy.isSupport('setContainerMode'))) return;
+    await toy.setContainerMode({ orientation: 'landscape', immersive: true });
+    use(await toy.getContainerState?.());
+  } catch { /* 旧版 App 或网页端 */ }
 }

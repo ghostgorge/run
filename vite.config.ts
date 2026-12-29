@@ -36,13 +36,15 @@ const slimFonts: Plugin = {
   },
 };
 
+/** 在 B 站 Toy 上用的名字；游戏里面仍然叫 RUN */
+const TOY_NAME = '全城追我';
 /** B 站 Toy 版的网页头：接入官方 SDK（App 里要靠它知道安全区），去掉用不到的图标和标签 */
 const toyPage: Plugin = {
   name: 'toy-page',
   transformIndexHtml: {
     order: 'pre',
     handler: (html) => ({
-      html: html.replace(/<link rel="icon"[^>]*>\n/, '').replace(/<meta name="claude:search"[^>]*>\n/, ''),
+      html: html.replace('<title>RUN</title>', `<title>${TOY_NAME}</title>`).replaceAll('content="RUN：', `content="${TOY_NAME}：`).replace(/<link rel="icon"[^>]*>\n/, '').replace(/<meta name="claude:search"[^>]*>\n/, ''),
       tags: [{ tag: 'script', attrs: { src: 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js', defer: true }, injectTo: 'head-prepend' }],
     }),
   },

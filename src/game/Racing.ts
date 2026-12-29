@@ -1,3 +1,4 @@
+import { frame } from '../core/frame';
 import { Group, Vector3 } from 'three';
 import type { Obstacle } from '../ai/Driver';
 import { t } from '../core/lang';
@@ -440,12 +441,12 @@ export class Racing {
       if (d > 120 || d < 4) continue;
       _p.copy(pos).setY(pos.y + r.racer.car.spec.height + 0.55).project(cam);
       if (_p.z > 1 || Math.abs(_p.x) > 1.05 || Math.abs(_p.y) > 1.05) continue;
-      tags.push({ x: (_p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - _p.y * 0.5) * innerHeight, name: r.name, place: r.place, k: clamp((120 - d) / 40, 0, 1) });
+      tags.push({ x: (_p.x * 0.5 + 0.5) * frame.uw, y: (0.5 - _p.y * 0.5) * frame.uh, name: r.name, place: r.place, k: clamp((120 - d) / 40, 0, 1) });
     }
     if (this.ghost?.group.visible && ghost) {
       const d = this.ghost.pos.distanceTo(cam.position);
       _p.copy(this.ghost.pos).setY(this.ghost.pos.y + this.ghost.height + 0.5).project(cam);
-      if (d > 5 && d < 260 && _p.z < 1 && Math.abs(_p.x) < 1.05 && Math.abs(_p.y) < 1.05) tags.push({ x: (_p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - _p.y * 0.5) * innerHeight, name: this.label(ghost), place: 0, k: clamp((260 - d) / 80, 0, 1) * 0.85 });
+      if (d > 5 && d < 260 && _p.z < 1 && Math.abs(_p.x) < 1.05 && Math.abs(_p.y) < 1.05) tags.push({ x: (_p.x * 0.5 + 0.5) * frame.uw, y: (0.5 - _p.y * 0.5) * frame.uh, name: this.label(ghost), place: 0, k: clamp((260 - d) / 80, 0, 1) * 0.85 });
     }
     ui.race.tag(tags);
     // 前方弯道

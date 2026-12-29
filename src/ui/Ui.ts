@@ -10,6 +10,11 @@ import type { JobCard, OfferCard } from '../game/Jobs';
 import { TrialUi } from './TrialUi';
 import { TuneUi } from './TuneUi';
 import { PHONE } from '../core/device';
+import { frame, toUi } from '../core/frame';
+import type { Action, Input } from '../core/input';
+import { icon } from './icons';
+import { PhoneSet } from './PhoneSet';
+import { TouchUi } from './TouchUi';
 import { RaceUi, type RaceEventsUi } from './RaceUi';
 import { drawBigMap, type Intel, LABELS, MiniMap, SIZE, toMap } from './map';
 
@@ -43,6 +48,10 @@ export interface UiEvents {
   /** 打开或关上改装车库；买了零件、换了外观 */
   tuning(on: boolean): void;
   tuned(): void;
+  /** 触屏：点了屏幕上的按钮、喷漆店里点了颜色、直播窗口放大缩小 */
+  press(a: Action): void;
+  can(i: number | null): void;
+  air(mode: 'pip' | 'full' | null): void;
 }
 
 const STAR = 'M12 1.8l3.05 6.6 7.2.85-5.33 4.93 1.42 7.12L12 17.75 5.66 21.3l1.42-7.12L1.75 9.25l7.2-.85z';
@@ -130,14 +139,17 @@ export class Ui {
   private taught = false;
 
   race!: RaceUi;
-  constructor(private readonly on: UiEvents, private readonly onRace: RaceEventsUi) {
+  /** 触屏按键；电脑上没有 */
+  pads: TouchUi | null = null;
+  private set: PhoneSet | null = null;
+  constructor(private readonly on: UiEvents, private readonly onRace: RaceEventsUi, private readonly input: Input | null = null) {
     document.documentElement.lang = settings.lang === 'en' ? 'en' : 'zh-CN';
     this.loading = h('div', { class: 'loading' }, h('div', { class: 'logo' }, 'RUN'), h('div', { class: 'bar' }, this.bar), this.label);
     this.root.append(this.loading, this.fadeEl);
   }
 
   /** 换语言前拆掉旧界面 */
-  dispose() { for (const n of [this.radioTimer, this.alertTimer, this.bannerTimer, this.streetTimer, this.footTimer, this.toastTimer]) clearTimeout(n); this.root.replaceChildren(); }
+  dispose() { for (const n of [this.radioTimer, this.alertTimer, this.bannerTimer, this.streetTimer, this.footTimer, this.toastTimer]) clearTimeout(n); this.pads?.letGo(); this.root.replaceChildren(); }
   progress(p: number, label: string) { this.bar.style.width = `${Math.round(p * 100)}%`; this.label.textContent = t(label); }
   fail(message: string) { this.label.className = 'fail'; this.label.textContent = message; }
 
@@ -201,9 +213,9 @@ export class Ui {
     this.heat = this.starPicker();
     this.garage = h('div', { class: 'garage' },
       h('div', { class: 'brand' }, 'RUN', h('div', { class: 'modes', role: 'radiogroup', 'aria-label': t('玩法') }, ...this.modes)),
-      this.langButton('langs'),
+      PHONE ? h('button', { class: 'gear', onclick: () => { on.sound(); this.set?.home(true); } }, icon('set'), t('设置')) : this.langButton('langs'),
       desktop && h('button', { class: 'quit', onclick: () => desktop!.quit() }, t('退出游戏')),
-      PHONE ? this.trial.entry : touch && h('div', { class: 'touch' }, t('目前需要键盘或手柄，手机触屏还不能开车')),
+      !PHONE && touch && h('div', { class: 'touch' }, t('这台设备要用键盘或手柄开车，触屏按键在手机和平板上才有')),
       h('section', { class: 'car' }, el.kind, el.name, el.blurb, stats, el.swatches),
       this.place, this.race.panel, this.tune.panel,
       h('div', { class: 'dock' }, tabs, this.heat, this.race.side, el.go),
@@ -275,8 +287,11 @@ export class Ui {
     ([[r.speed, o.speed], [r.accel, o.accel], [r.handling, o.handling], [r.tough, o.tough]] as const).forEach(([v, w], i) => { const b = el.bars[i]; b.style.width = `${Math.min(1, v * 0.82) * 100}%`; b.style.setProperty('--own', `${Math.min(1, w / v) * 100}%`); });
     this.tune.show(spec.stock ?? spec);
     el.tabs.forEach((t, i) => t.setAttribute('aria-checked', String(i === index)));
+    if (PHONE) this.center(el.tabs[index]);
     el.swatches.replaceChildren(...palette.map((c, i) => h('button', { role: 'radio', 'aria-label': t('颜色 {0}', i + 1), 'aria-checked': String(i === color), style: { '--c': css(c) }, onclick: () => this.on.color(i) })));
   }
+  /** 横着一排放不下时，把选中的滑到中间 */
+  private center(e: HTMLElement) { const box = e.parentElement!; box.scrollTo({ left: e.offsetLeft - (box.clientWidth - e.offsetWidth) / 2, behavior: 'smooth' }); }
   showSpawn(i: number) {
     [this.el.pins, this.el.places].forEach((l) => l.forEach((e, k) => e.setAttribute('aria-checked', String(k === i))));
     this.el.hint.textContent = t(SPAWNS[i].hint);
@@ -285,7 +300,7 @@ export class Ui {
   // ───────── 行车 ─────────
   private buildHud() {
     const { d } = this;
-    this.mini = new MiniMap(this.base);
+    this.mini = PHONE ? new MiniMap(this.base, 132, 92, 0.8) : new MiniMap(this.base);
     d.rpmBox.append(d.rpm);
     for (const [k, what] of KEY_HELP.slice(0, 9)) { const only = k[0] === 'F' ? 'chase' : k[0] === 'Shift' ? 'jets' : ''; d.keys.append(h('div', { class: only }, ...k.map(kbd)), h('div', { class: only }, t(only === 'jets' ? '氮气' : what))); }
     for (const [k, what] of FOOT_HELP.slice(0, 10)) d.footKeys.append(h('div', {}, ...k.map(kbd)), h('div', {}, t(what)));
@@ -312,8 +327,27 @@ export class Ui {
     tv.crawl.append(tv.run);
     tv.box.append(h('header', {}, h('b', {}, t('河湾新闻')), h('em', {}, t('直播')), tv.time, tv.key), h('div', { class: 'screen' }), tv.lower, tv.crawl);
     this.hud.prepend(d.pain, d.wedge, tv.box);
+    if (PHONE) this.touchable();
     this.layout();
     show(d.fps, settings.fps);
+  }
+  /** 手机上：按键层放在最底下，上面的牌子可以直接点 */
+  private touchable() {
+    const { d, tv, on } = this;
+    this.pads = new TouchUi(this.input!, (a) => on.press(a));
+    d.pain.before(this.pads.root);
+    this.hud.append(this.pads.more);
+    const tap = (e: HTMLElement, name: string, fn: () => void) => { e.classList.add('tap'); e.setAttribute('aria-label', name); e.addEventListener('click', (q) => { q.stopPropagation(); fn(); }); };
+    tap(d.radar, t('地图'), () => on.press('map'));
+    tap(d.gun, t('换枪'), () => on.press('nextGun'));
+    // 躲开、上车都很急，按下就算
+    d.prompt.classList.add('tap');
+    d.prompt.addEventListener('pointerdown', () => { const a = ({ F: 'door', E: 'shove', Q: 'cover', C: 'crouch' } as Record<string, Action>)[this.promptKey[0]]; if (a) on.press(a); });
+    tap(d.offer, t('接单'), () => on.press('shove'));
+    tap(tv.box, t('直播'), () => on.air('full'));
+    const small = h('button', { class: 'tv-small', onclick: (e: Event) => { e.stopPropagation(); on.air('pip'); } }, icon('shrink'), t('缩小'));
+    const off = h('button', { class: 'tv-off', 'aria-label': t('关掉直播'), onclick: (e: Event) => { e.stopPropagation(); on.air(null); } }, icon('close'));
+    tv.key.replaceWith(small, off);
   }
   drive(kmh: number, gear: string, rpm: number) {
     const { d } = this;
@@ -338,10 +372,17 @@ export class Ui {
   // ───────── 新闻直播 ─────────
   /** 按窗口大小定好小窗位置；画面由画布绘制，这里只有边框和字幕 */
   layout() {
-    const w = Math.round(Math.max(200, Math.min(352, innerWidth * 0.26)));
-    this.liveBox = { x: 28, y: 28 + 32, w, h: Math.round((w * 9) / 16) };
-    this.tv.box.style.setProperty('--w', `${w}px`);
-    this.tv.box.style.setProperty('--h', `${this.liveBox.h}px`);
+    const { k, uw, safe, cap } = frame;
+    let x = 28; let y = 28; let head = 32;
+    let w = Math.round(Math.max(200, Math.min(352, uw * 0.26)));
+    // 手机上紧挨着小地图右边，窄屏放到小地图下面
+    if (PHONE) { const slim = uw < 640; head = 0; w = slim ? 124 : uw > 900 ? 184 : 160; x = safe.left + (cap.corner === 'tl' ? cap.w : 0) + (slim ? 10 : 156); y = safe.top + (slim ? 129 : 8); }
+    const z = Math.round((w * 9) / 16);
+    this.liveBox = { x: x * k, y: (y + head) * k, w: w * k, h: z * k };
+    const { style } = this.tv.box;
+    style.setProperty('--w', `${w}px`);
+    style.setProperty('--h', `${z}px`);
+    if (PHONE) { style.setProperty('--x', `${x}px`); style.setProperty('--y', `${y}px`); }
   }
   live(mode: 'pip' | 'full' | null) {
     const { tv } = this;
@@ -349,7 +390,7 @@ export class Ui {
     tv.box.classList.toggle('full', mode === 'full');
     this.hud?.classList.toggle('airing', !!mode);
     this.hud?.classList.toggle('onair', mode === 'full');
-    tv.key.replaceChildren(kbd('N'), mode === 'full' ? t('关掉') : t('全屏'));
+    if (!PHONE) tv.key.replaceChildren(kbd('N'), mode === 'full' ? t('关掉') : t('全屏'));
   }
   headline(head: string, sub: string) {
     const { tv } = this;
@@ -528,15 +569,16 @@ export class Ui {
     const old = p.colors[p.i] === p.was;
     paint.replaceChildren(
       h('header', {}, h('h2', {}, t('换个颜色')), h('span', {}, t('奖金'), h('b', { class: p.cash < p.price ? 'short' : '' }, money(p.cash)))),
-      h('div', { class: 'cans', role: 'radiogroup', 'aria-label': t('车身颜色') }, ...p.colors.map((c, k) => h('i', { role: 'radio', 'aria-checked': String(k === p.i), class: c === p.was ? 'was' : '', style: { '--c': css(c) } }))),
-      h('footer', {}, h('span', {}, kbd('A'), kbd('D'), t('选颜色')), h('span', { class: old ? 'no' : 'pay' }, kbd('E'), old ? t('现在就是这个颜色') : p.price ? t('喷漆 {0}', money(p.price)) : t('喷漆，委托人付钱')), h('span', {}, kbd('S'), t('不喷了'))));
+      h('div', { class: 'cans', role: 'radiogroup', 'aria-label': t('车身颜色') }, ...p.colors.map((c, k) => h('i', { role: 'radio', 'aria-checked': String(k === p.i), class: c === p.was ? 'was' : '', style: { '--c': css(c) }, onclick: PHONE && (() => this.on.can(k)) }))),
+      PHONE ? h('footer', {}, h('button', { onclick: () => this.on.can(null) }, t('不喷了')), h('button', { class: old ? 'no' : 'main', onclick: () => this.on.press('shove') }, old ? t('现在就是这个颜色') : p.price ? t('喷漆 {0}', money(p.price)) : t('喷漆，委托人付钱')))
+        : h('footer', {}, h('span', {}, kbd('A'), kbd('D'), t('选颜色')), h('span', { class: old ? 'no' : 'pay' }, kbd('E'), old ? t('现在就是这个颜色') : p.price ? t('喷漆 {0}', money(p.price)) : t('喷漆，委托人付钱')), h('span', {}, kbd('S'), t('不喷了'))));
   }
   prompt(key: string | null, text = '') {
     const k = key ? key + text : '';
     if (k === this.promptKey) return;
     this.promptKey = k;
     show(this.d.prompt, !!key);
-    if (key) this.d.prompt.replaceChildren(kbd(key), text);
+    if (key) this.d.prompt.replaceChildren(PHONE ? icon(({ F: this.walking ? 'car' : 'door', E: 'push', Q: 'cover', C: 'crouch' } as const)[key as 'F'] ?? 'ok') : kbd(key), text);
   }
   /** 潜行：notice 为警察的起疑程度，null 表示不需要显示 */
   stealth(notice: number | null, how: string) {
@@ -575,6 +617,11 @@ export class Ui {
   // ───────── 暂停 ─────────
   private buildPause() {
     const { on } = this;
+    if (PHONE) {
+      this.set = new PhoneSet({ resume: on.resume, reset: on.reset, quitJob: on.quitJob, restart: on.restart, garage: on.garage, trial: () => on.trial(true), lang: on.lang, sound: on.sound, settings: () => { on.settings(); show(this.d.fps, settings.fps); }, pads: () => this.pads?.dress(), shown: () => undefined });
+      this.pause = this.set.sheet; this.drop = this.set.drop; this.again = this.set.again;
+      return;
+    }
     const act = (name: string, fn: () => void, cls = '') => h('button', { class: cls, onclick: () => { on.sound(); fn(); } }, name);
     const range = (id: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void) => {
       const e = h('input', { type: 'range', id, min, max, step, value: get() });
@@ -623,8 +670,8 @@ export class Ui {
   }
 
   private again!: HTMLElement;
-  private qualitySeg!: HTMLElement;
-  showQuality() { this.qualitySeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === settings.quality))); }
+  private qualitySeg?: HTMLElement;
+  showQuality() { this.qualitySeg?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === settings.quality))); }
 
   // ───────── 地图 ─────────
   private buildMap() {
@@ -632,9 +679,28 @@ export class Ui {
     const box = h('div', { class: 'map' }, this.mapCanvas);
     SPAWNS.forEach((s, i) => box.append(h('button', { class: 'pin', onclick: () => this.on.teleport(i) }, t(s.name))));
     box.append(this.givers);
-    this.map = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': t('地图') }, h('div', { class: 'bigmap panel' }, h('header', {}, h('h2', {}, t('地图')), this.mapNote), box));
+    this.map = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': t('地图') }, h('div', { class: 'bigmap panel' }, h('header', {}, h('h2', {}, t('地图')), this.mapNote), PHONE ? h('div', { class: 'view' }, box) : box));
+    if (PHONE) {
+      // 地图可以拖着看，右边两个键放大缩小
+      this.map.classList.add('pan');
+      this.map.firstElementChild!.append(h('div', { class: 'tools' }, h('button', { 'aria-label': t('关闭'), onclick: () => this.on.closeMap() }, icon('close')), h('button', { 'aria-label': t('放大'), onclick: () => this.zoomMap(1.45) }, '+'), h('button', { 'aria-label': t('缩小'), onclick: () => this.zoomMap(1 / 1.45) }, '−')));
+    }
     this.map.addEventListener('click', (e) => { if (e.target === this.map) this.on.closeMap(); });
     this.map.style.pointerEvents = 'auto';
+  }
+  private mapSize = 0;
+  private redraw: () => void = () => undefined;
+  /** 手机上的地图：换大小时，原来在中间的地方还在中间 */
+  private zoomMap(by: number, at?: { x: number; z: number }) {
+    const box = this.mapCanvas.parentElement!; const view = box.parentElement!;
+    const least = Math.max(view.clientHeight, view.clientWidth * 0.62);
+    const was = this.mapSize || least;
+    const fx = at ? (at.x + WORLD_HALF) / (WORLD_HALF * 2) : (view.scrollLeft + view.clientWidth / 2) / was;
+    const fy = at ? (at.z + WORLD_HALF) / (WORLD_HALF * 2) : (view.scrollTop + view.clientHeight / 2) / was;
+    this.mapSize = Math.round(Math.min(least * 3.1, Math.max(least, was * by)));
+    box.style.width = box.style.height = `${this.mapSize}px`;
+    this.redraw();
+    view.scrollTo(fx * this.mapSize - view.clientWidth / 2, fy * this.mapSize - view.clientHeight / 2);
   }
   private readonly mapNote = h('p');
   private readonly givers = h('div');
@@ -643,15 +709,24 @@ export class Ui {
     const locked = !!intel && !intel.free;
     this.map.classList.toggle('locked', locked);
     this.givers.replaceChildren(...board.map((b, i) => h('button', { class: 'pin giver', style: { left: pct(b.x), top: pct(b.z) }, onclick: () => this.on.track(i) }, h('b', {}, b.letter), h('span', {}, t(b.name), h('small', {}, `${t(b.title)} ${money(b.pay)}`)))));
-    if (!locked) this.spread();
+    if (!locked && !PHONE) this.spread();
     if (intel?.jobs && board.length && !locked) intel = { ...intel, jobs: { ...intel.jobs, offers: [] } };
     this.mapNote.textContent = intel?.route ? t('比赛路线，按 M 关闭') : intel?.jobs?.goals.length || intel?.jobs?.zone ? t('委托进行中，不能传送，按 M 关闭') : locked ? t('被追捕时不能传送，按 M 关闭') : t('点红色地名直接过去，点黄牌给你带路，按 M 关闭');
+    if (PHONE) {
+      const free = !locked;
+      this.redraw = () => { if (free) this.spread(); drawBigMap(this.mapCanvas, this.base, me, true, intel); };
+      const view = this.mapCanvas.parentElement!.parentElement!;
+      this.mapSize = Math.max(view.clientHeight * 1.7, view.clientWidth * 0.95);
+      this.zoomMap(1, me);
+      return;
+    }
     drawBigMap(this.mapCanvas, this.base, me, true, intel);
   }
 
   /** 委托人的牌子往空的一边展开，不压住红色地名 */
   private spread() {
-    const rect = (e: Element) => e.getBoundingClientRect();
+    // 换算成界面坐标：手机上整个界面缩放过、转过
+    const rect = (e: Element) => { const r = e.getBoundingClientRect(); const [a, b] = toUi(r.left, r.top); const [c, q] = toUi(r.right, r.bottom); return { left: Math.min(a, c), right: Math.max(a, c), top: Math.min(b, q), bottom: Math.max(b, q), width: Math.abs(c - a), height: Math.abs(q - b) }; };
     const taken: { left: number; right: number; top: number; bottom: number }[] = [...this.map.querySelectorAll('.pin:not(.giver)')].map(rect);
     const m = rect(this.mapCanvas);
     for (const [s, x, z, px] of LABELS) { const cx = m.left + toMap(x) / SIZE * m.width; const cy = m.top + toMap(z) / SIZE * m.height; const w = t(s).length * px * 0.3; taken.push({ left: cx - w, right: cx + w, top: cy - 9, bottom: cy + 9 }); }
@@ -672,7 +747,11 @@ export class Ui {
     show(this.garage, s === 'garage');
     if (s === 'garage') this.tune.cash();
     show(this.hud, s !== 'garage');
+    if (s === 'pause') this.set?.mode(false);
     show(this.pause, s === 'pause');
+    this.pads?.letGo(); this.pads?.open(false);
+    // 手机上小窗和菜单挤在一起，先收起来
+    this.tv.box.classList.toggle('off', PHONE && (s === 'pause' || s === 'map'));
     show(this.map, s === 'map');
     show(this.over, s === 'busted');
     const racing = !this.race.hud.hidden;

@@ -25,6 +25,7 @@ import {
 
 export interface WorldColliders { roads: RoadColliders; boxes: BoxCollider[]; cyls: CylCollider[] }
 /** 撑起天际线和路面的材质，看得远一些；其余是小东西 */
+const GROUND = /^(road_|asphalt|dirtPlain|sidewalk|marking)/;
 const BIG = /^(concrete|tile|shop|facade_|road_|asphalt|dirtPlain)/;
 const pause = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -96,7 +97,11 @@ export class World {
     this.group.add(shade);
     const bulk = batch.build(mats, new Set(['ground', 'asphalt', 'marking', 'sidewalk', 'dirtPlain', ...Object.keys(ROAD_SPECS).map((k) => `road_${k}`)]), PHONE ? undefined : shade);
     this.group.add(bulk);
-    if (PHONE) for (const m of bulk.children as Mesh[]) this.cull.push({ mesh: m, far: BIG.test(m.name) ? VIEW.big : VIEW.small });
+    if (PHONE) for (const m of bulk.children as Mesh[]) {
+      this.cull.push({ mesh: m, far: BIG.test(m.name) ? VIEW.big : VIEW.small });
+      // 先画楼，再画地面，挡住的地面就不用算了
+      if (GROUND.test(m.name)) m.renderOrder = 10;
+    }
     this.group.add(p.group);
     const close = new Group();
     this.group.add(close);
@@ -106,6 +111,8 @@ export class World {
     this.colliders = { roads, boxes: [...roads.boxes, ...b.boxes, ...p.boxes, ...docks.boxes, ...spray.boxes], cyls: [...b.cyls, ...p.trees, ...docks.cyls] };
   }
 
+  /** 手机上换着用的模型（远近两份精细程度），预热时都要过一遍 */
+  *spares(): Generator<[Mesh, BufferGeometry]> { for (const q of this.cull) if (q.lod) for (const g of q.lod) yield [q.mesh, g]; }
   update(camera: Vector3, time: number, dt: number) {
     wind.value = time;
     this.propsOut.update(camera, time, dt, this.reach);
@@ -248,7 +255,7 @@ export class World {
       const near = block(1);
       const mesh = new Mesh(near, mat);
       // 远处的山坡用粗一倍的网格
-      if (PHONE) this.cull.push({ mesh, far: VIEW.land, lod: [near, block(2)] });
+      if (PHONE) { this.cull.push({ mesh, far: VIEW.land, lod: [near, block(2)] }); mesh.renderOrder = 20; }
       mesh.name = 'land';
       mesh.receiveShadow = true;
       mesh.castShadow = steep;

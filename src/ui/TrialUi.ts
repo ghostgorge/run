@@ -4,14 +4,12 @@ import { h, show } from './dom';
 
 /** 手机上的自动试驾：首页入口、行驶时的倒计时、成绩单 */
 export class TrialUi {
-  readonly entry: HTMLElement;
   readonly bar: HTMLElement;
   readonly sheet: HTMLElement;
   private readonly left = h('span');
   private readonly body = h('div', { class: 'trial panel' });
 
   constructor(private readonly on: (start: boolean) => void) {
-    this.entry = h('div', { class: 'touch try' }, h('p', {}, t('手机触屏还不能开车。先看看这台手机跑不跑得动')), h('button', { onclick: () => on(true) }, t('自动试驾 40 秒')));
     this.bar = h('div', { class: 'trial-bar', hidden: true }, this.left, h('button', { onclick: () => on(false) }, t('结束')));
     this.sheet = h('div', { class: 'sheet', hidden: true, role: 'dialog', 'aria-label': t('试驾结果') }, this.body);
   }
@@ -32,8 +30,8 @@ export class TrialUi {
   result(r: TrialResult) {
     const [title, text] = {
       smooth: [t('流畅'), t('这台手机跑得动。')],
-      ok: [t('勉强'), t('能跑，但画面会有点卡。')],
-      slow: [t('太卡'), t('这台手机跑不动，请用电脑玩。')],
+      ok: [t('勉强'), t('能跑，但画面会有点卡。可以在“设置 → 画面”里选“流畅”。')],
+      slow: [t('太卡'), t('这台手机跑得吃力。请在“设置 → 画面”里选“流畅”，或者用电脑玩。')],
     }[r.verdict];
     this.open(r.verdict, title, r.software ? t('浏览器没有用上显卡，所以特别慢。请打开浏览器设置里的“硬件加速”，或换一个浏览器。') : text, [
       [t('平均'), t('每秒 {0} 帧', r.fps.toFixed(0))],
